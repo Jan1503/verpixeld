@@ -147,6 +147,17 @@ async function applyExtensionParameterUpdate(canvasName) {
 }
 
 /**
+ * Link to an extension's own setup page (ExtensionInfo.SetupPage), served by the host from the extension's
+ * embedded Web/ files, with the canvas it should set up. Empty when the extension brings none.
+ */
+export function setupPageLink(extension, canvasName, cls = 'btn btn-small') {
+  if (!extension || !extension.setupPage) return '';
+  const href = `${window.API_BASE || ''}/extensions/${encodeURIComponent(extension.name)}/` +
+    `${encodeURIComponent(extension.setupPage)}?canvas=${encodeURIComponent(canvasName)}`;
+  return `<a class="${cls}" href="${escapeHtml(href)}" target="_blank" rel="noopener">Set up…</a>`;
+}
+
+/**
  * Edit extension parameters for a canvas
  */
 export async function editExtensionParameters(canvasName) {
@@ -592,6 +603,7 @@ function showExtensionEditForm(canvasName, extension, currentConfig) {
         <div class="modal-body">
           <p class="text-muted" style="margin-bottom: var(--spacing-md);">
             Canvas: <strong>${escapeHtml(canvasName)}</strong>
+            ${setupPageLink(extension, canvasName)}
           </p>
           
           ${showTabs ? `

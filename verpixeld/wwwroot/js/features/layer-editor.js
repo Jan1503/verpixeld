@@ -6,7 +6,7 @@ import { API_BASE, ICONS } from '../constants.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
 import { loadCanvasStack } from './canvas-stack.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
-import { editExtensionParameters, geoPickPlace, haPickEntity, leafKind, readFieldValue, renderField } from './extension-management.js';
+import { editExtensionParameters, geoPickPlace, haPickEntity, leafKind, readFieldValue, renderField, setupPageLink } from './extension-management.js';
 import { assignExtensionToCanvas } from './layout-management.js';
 import { openPlaylistDialog } from './playlist.js';
 import { deleteSavedLayout, fetchSavedLayouts, loadSavedLayout, setAsDefaultLayout } from './saved-layouts.js';
@@ -1983,7 +1983,8 @@ async function contentToggleParams(i) {
 
   try {
     host.innerHTML = leBuildParamForm(ext, config, i) +
-      `<div class="le-params-actions"><button class="btn btn-small btn-primary" data-action="le-params-save" data-index="${i}">Save</button></div>`;
+      `<div class="le-params-actions"><button class="btn btn-small btn-primary" data-action="le-params-save" data-index="${i}">Save</button>` +
+      `${setupPageLink(leSchemaFor(ext), s.name)}</div>`;
   } catch (e) {
     console.error('[studio] render params failed', e);
     host.innerHTML = `<p class="le-hint">Couldn't render parameters inline. <a href="#" data-action="le-full-editor" data-name="${escapeHtml(s.name || '')}">Open full editor</a></p>`;

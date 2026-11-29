@@ -19,6 +19,18 @@ public static class ExtensionEndpoints
         Log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(ExtensionEndpoints));
         var extensionDiscovery = app.Services.GetRequiredService<IExtensionDiscovery>();
 
+        // An extension's own web files (its setup page and what that loads): embedded resources in a Web/
+        // folder of the extension's assembly. Generic: the host only knows that extensions may bring pages.
+        app.MapGet("/extensions/{name}/{file}", (string name, string file) =>
+        {
+            if (!ExtensionWebFile.IsSafeName(file)) return Results.NotFound();
+            var info = extensionDiscovery.GetAvailableInfo()
+                .FirstOrDefault(i => string.Equals(i.Name, name, StringComparison.OrdinalIgnoreCase));
+            if (info?.Type == null) return Results.NotFound();
+            var bytes = ExtensionWebFile.Read(info.Type.Assembly, file);
+            return bytes == null ? Results.NotFound() : Results.File(bytes, ExtensionWebFile.ContentType(file));
+        });
+
         // Get all available extensions
         app.MapGet("/api/extensions/available", () =>
         {
@@ -55,7 +67,8 @@ public static class ExtensionEndpoints
                             ["displayName"] = info.DisplayName ?? "",
                             ["category"] = info.Category ?? "Other",
                             ["description"] = info.Description ?? "",
-                            ["iconData"] = info.IconData ?? ""
+                            ["iconData"] = info.IconData ?? "",
+                            ["setupPage"] = info.SetupPage ?? ""
                         };
 
                         var paramList = new List<object>();
