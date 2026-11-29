@@ -130,6 +130,9 @@ Dated from the public GitHub history so you can follow what landed when. Newest 
 - **Sound from YouTube** is read 4 s ahead (PixTone): bursts from the network no longer leave gaps in the stream.
 - **Panel lists** carry the default layout and, for big panels, names up to 95 bytes. Titles never carry user names, passwords or tokens from stream addresses.
 - **House View** (CanvasManagement): cameras from Frigate's go2rtc as a band or grid, with its own setup page for joining neighbouring cameras. Extensions can bring setup pages; the host serves them from the extension (`/extensions/<type>/<file>`). docker-compose maps `host.docker.internal` so the container reaches restreams on the NAS.
+- **Big panels use the API.** verpixeld keeps the address its web UI is opened under (also behind Docker's port mapping) and sends it to the panels (`VAPI`); the reTerminal browses radio, YouTube Music, the media library, layouts, alarms and cameras through it.
+- **Covers and titles from Jellyfin/Kodi.** A film's picture is its folder's `folder.jpg` or `logo.png` (then `poster.jpg`, `<name>-poster.jpg`, the season's or show's picture, the embedded cover, and only then a telling frame from 10 % in, not the black first seconds); `/api/media/cover?path=` serves folder pictures for the panels' library. The panel title comes from the `.nfo` or a `Title (Year)` folder instead of the release name in the tags.
+- **Fixes:** starting a film while the radio played crashed the stop (two callers disposing one FFmpeg process) and left "radio" set, so the film counted as sound only; the music search retries and reports YouTube's error instead of an empty list; audio-only YouTube falls back to a format with sound when no audio-only one is offered.
 - **Quieter log:** the night schedule logs once per switch, health every 60 s, render statistics every 60 s.
 
 ### 2026-11-22 — Media player, internet radio, audio board as a remote

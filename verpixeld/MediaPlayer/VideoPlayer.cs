@@ -94,6 +94,9 @@ public class VideoPlayer : IDisposable
         catch { return name; }
     }
 
+    /// <summary>The title from the film's .nfo or folder (<see cref="MediaTitle" />), or null.</summary>
+    private volatile string? _fileTitle;
+
     /// <summary>Title shown on the audio board. YouTube passes the real title; files use tags or the filename.</summary>
     public void SetBoardTitle(string? title)
     {
@@ -103,6 +106,8 @@ public class VideoPlayer : IDisposable
     private string BoardTitle()
     {
         if (!string.IsNullOrWhiteSpace(_boardTitle)) return _boardTitle;
+        // A film or episode Jellyfin or Kodi know: their title, not the release name in the tags.
+        if (!string.IsNullOrWhiteSpace(_fileTitle)) return _fileTitle;
         var file = CurrentVideo;
         if (!string.IsNullOrWhiteSpace(file))
         {
@@ -286,8 +291,10 @@ public class VideoPlayer : IDisposable
         }
 
         // Extract metadata (title, artist, etc.) in background - don't block playback
+        _fileTitle = null;
         _ = Task.Run(async () =>
         {
+            _fileTitle = MediaTitle.ForFile(videoSource);
             Metadata = await MediaProbeService.ExtractMetadataAsync(videoSource);
             if (string.IsNullOrWhiteSpace(_boardTitle)) PublishBoardTitle();
         });
@@ -768,7 +775,8 @@ public class VideoPlayer : IDisposable
                 {
                     // Process already disposed or exited - ignore
                 }
-                _ffmpegProcess = null;
+                // Only this run's process: a new film may have started its own meanwhile.
+                Interlocked.CompareExchange(ref _ffmpegProcess, null, proc);
                 
                 // Stop audio process
                 try
@@ -1630,37 +1638,32 @@ public class VideoPlayer : IDisposable
         StopProcesses();
     }
 
+    /// <summary>
+    ///     Ends the FFmpeg processes. Stop can run from two places at once (a new film while the radio stops);
+    ///     each process is taken out of its field first, so only one caller kills and disposes it. Disposing a
+    ///     process twice threw from Process.Close and the new film did not start.
+    /// </summary>
     private void StopProcesses()
     {
-        // Stop FFmpeg video process
-        if (_ffmpegProcess != null)
-            try
+        End(Interlocked.Exchange(ref _ffmpegProcess, null), false);
+        // The separate audio process (adaptive streams, the audio boards).
+        End(Interlocked.Exchange(ref _audioProcess, null), true);
+    }
+
+    private void End(Process? process, bool audio)
+    {
+        if (process == null) return;
+        try
+        {
+            if (!process.HasExited)
             {
-                if (!_ffmpegProcess.HasExited) _ffmpegProcess.Kill();
+                process.Kill();
+                if (audio) _log.LogInformation("Stopped separate audio process");
             }
-            catch { /* best effort, nothing to recover */ }
-            finally
-            {
-                _ffmpegProcess?.Dispose();
-                _ffmpegProcess = null;
-            }
-            
-        // Stop FFmpeg audio process (for adaptive streams)
-        if (_audioProcess != null)
-            try
-            {
-                if (!_audioProcess.HasExited) 
-                {
-                    _audioProcess.Kill();
-                    _log.LogInformation("Stopped separate audio process");
-                }
-            }
-            catch { /* best effort, nothing to recover */ }
-            finally
-            {
-                _audioProcess?.Dispose();
-                _audioProcess = null;
-            }
+        }
+        catch { /* gone already */ }
+        try { process.Dispose(); }
+        catch { /* disposed elsewhere */ }
     }
 }
 

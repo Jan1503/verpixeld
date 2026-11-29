@@ -608,8 +608,10 @@ public class YouTubeService(ILogger<YouTubeService> log)
             psi.ArgumentList.Add("--no-playlist");
             psi.ArgumentList.Add("--no-warnings");
             AddYoutubeWorkaroundArgs(psi);
+            // Some songs come without an audio-only format (only a few combined ones are offered): then take
+            // the best format with sound; playback drops the picture (-vn).
             psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add("bestaudio");
+            psi.ArgumentList.Add("bestaudio/best");
             psi.ArgumentList.Add(youtubeUrl);
 
             _log.LogInformation("Getting audio-only URL for: {Title}", info.Title);
@@ -617,10 +619,17 @@ public class YouTubeService(ILogger<YouTubeService> log)
             using var proc = Process.Start(psi);
             if (proc == null) return null;
 
+            var stderr = proc.StandardError.ReadToEndAsync();
             var output = await proc.StandardOutput.ReadToEndAsync();
             await proc.WaitForExitAsync();
 
-            if (proc.ExitCode != 0) return null;
+            if (proc.ExitCode != 0)
+            {
+                var err = (await stderr).Trim();
+                _log.LogWarning("yt-dlp could not get an audio URL ({Code}): {Error}", proc.ExitCode,
+                    err.Length > 300 ? err[..300] : err);
+                return null;
+            }
 
             var url = output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
             if (string.IsNullOrEmpty(url)) return null;

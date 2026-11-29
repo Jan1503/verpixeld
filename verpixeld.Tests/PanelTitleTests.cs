@@ -51,3 +51,24 @@ public class PanelTitleTests
         Assert.Equal(0xFF, without[10]);
     }
 }
+
+public class PublicAddressTests
+{
+    [Theory]
+    [InlineData("https", "192.168.10.64:5006", "https://192.168.10.64:5006")]
+    [InlineData("http", "verpixeld.local", "http://verpixeld.local")]
+    [InlineData("http", "localhost:5000", null)]
+    [InlineData("http", "127.0.0.1:5080", null)]
+    [InlineData("http", "[::1]:5000", null)]
+    [InlineData("http", "", null)]
+    public void Only_lan_addresses_are_kept(string scheme, string host, string? expected) =>
+        Assert.Equal(expected, verpixeld.Services.PublicAddress.FromRequest(scheme, host));
+
+    [Fact]
+    public void Api_packet_carries_the_address()
+    {
+        var p = PixToneProtocol.ApiPacket("https://192.168.10.64:5006");
+        Assert.Equal(PixToneProtocol.MagicApi, BitConverter.ToUInt32(p, 0));
+        Assert.Equal("https://192.168.10.64:5006", System.Text.Encoding.UTF8.GetString(p, 4, p.Length - 4));
+    }
+}

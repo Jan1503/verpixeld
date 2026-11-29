@@ -98,12 +98,29 @@ public class MusicSearchService
     /// <param name="query">Search query</param>
     /// <param name="maxResults">Maximum number of results</param>
     /// <param name="preferVideo">If true, search for music videos instead of songs</param>
+    /// <summary>
+    ///     Searches YouTube Music. A failed request is tried once more; if that fails too the error goes to the
+    ///     caller (it used to come back as an empty list, which looked like "nothing found").
+    /// </summary>
     public async Task<List<MusicSearchResult>> SearchAsync(string query, int maxResults = 10, bool preferVideo = false)
+    {
+        try
+        {
+            return await SearchOnceAsync(query, maxResults, preferVideo);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Search failed, trying again: {Message}", ex.Message);
+            await Task.Delay(400);
+            return await SearchOnceAsync(query, maxResults, preferVideo);
+        }
+    }
+
+    private async Task<List<MusicSearchResult>> SearchOnceAsync(string query, int maxResults, bool preferVideo)
     {
         if (string.IsNullOrWhiteSpace(query))
             return new List<MusicSearchResult>();
 
-        try
         {
             var category = preferVideo ? SearchCategory.Videos : SearchCategory.Songs;
             _log.LogInformation("Searching ({Category}, max {MaxResults}): \"{Query}\"", category, maxResults, query);
@@ -139,11 +156,6 @@ public class MusicSearchService
                     Type = "song"
                 }).ToList();
             }
-        }
-        catch (Exception ex)
-        {
-            _log.LogError("Search error: {Message}", ex.Message);
-            return new List<MusicSearchResult>();
         }
     }
 }

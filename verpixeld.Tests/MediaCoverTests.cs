@@ -1,0 +1,71 @@
+using verpixeld.MediaPlayer;
+using Xunit;
+
+namespace verpixeld.Tests;
+
+public class MediaCoverTests : IDisposable
+{
+    private readonly string _root = Path.Combine(Path.GetTempPath(), "vp-cover-" + Guid.NewGuid().ToString("N")[..8]);
+
+    public MediaCoverTests() => Directory.CreateDirectory(_root);
+
+    public void Dispose()
+    {
+        try { Directory.Delete(_root, true); } catch { /* temp */ }
+    }
+
+    private string Touch(params string[] parts)
+    {
+        var path = Path.Combine([_root, .. parts]);
+        Directory.CreateDirectory(Path.GetDirectoryName(path)!);
+        File.WriteAllBytes(path, [1, 2, 3]);
+        return path;
+    }
+
+    [Fact]
+    public void Jellyfin_folder_picture_comes_first()
+    {
+        var film = Touch("Movies", "Heat (1995)", "Heat (1995).mkv");
+        var own = Touch("Movies", "Heat (1995)", "Heat (1995)-poster.jpg");
+        Assert.Equal(own, MediaCover.FindNextTo(film));
+        var folder = Touch("Movies", "Heat (1995)", "folder.jpg");
+        Assert.Equal(folder, MediaCover.FindNextTo(film));
+    }
+
+    [Fact]
+    public void Logo_when_there_is_no_folder_picture()
+    {
+        var film = Touch("Movies", "Up", "Up.mkv");
+        Touch("Movies", "Up", "poster.jpg");
+        var logo = Touch("Movies", "Up", "logo.png");
+        Assert.Equal(logo, MediaCover.FindNextTo(film));
+    }
+
+    [Fact]
+    public void Folder_picture_any_case()
+    {
+        var film = Touch("Movies", "Alien", "alien.mp4");
+        var folder = Touch("Movies", "Alien", "Folder.JPG");
+        Assert.Equal(folder, MediaCover.FindNextTo(film));
+    }
+
+    [Fact]
+    public void Series_episode_takes_the_season_then_the_show_picture()
+    {
+        var ep = Touch("TV", "Beavis", "Season 4", "S04E31.avi");
+        var show = Touch("TV", "Beavis", "poster.jpg");
+        Assert.Equal(show, MediaCover.FindNextTo(ep));
+        var season = Touch("TV", "Beavis", "season04-poster.jpg");
+        Assert.Equal(season, MediaCover.FindNextTo(ep));
+        // Jellyfin's show picture wins.
+        var jelly = Touch("TV", "Beavis", "folder.jpg");
+        Assert.Equal(jelly, MediaCover.FindNextTo(ep));
+    }
+
+    [Fact]
+    public void Nothing_there_gives_null()
+    {
+        var film = Touch("Movies", "Plain", "plain.mkv");
+        Assert.Null(MediaCover.FindNextTo(film));
+    }
+}

@@ -157,6 +157,27 @@ public static class MediaPlayerEndpoints
             });
         });
 
+        // The picture of a library folder or file (Jellyfin's folder.jpg / logo.png, posters), scaled down,
+        // for the big audio panels' library tiles. 404 when there is none.
+        var coverCache = new System.Collections.Concurrent.ConcurrentDictionary<string, byte[]>();
+        group.MapGet("/cover", async (string? path) =>
+        {
+            var dir = MediaLibrary.ResolveDirectory(MediaLibrary.BrowseRoot, path);
+            string? image = null;
+            if (dir != null && !string.IsNullOrWhiteSpace(path)) image = MediaCover.FindForFolder(dir);
+            else if (MediaLibrary.ResolveMediaFile(path, MediaLibrary.BrowseRoot) is { } file) image = MediaCover.FindNextTo(file);
+            if (image == null) return Results.NotFound();
+            var key = image + "|" + File.GetLastWriteTimeUtc(image).Ticks;
+            if (!coverCache.TryGetValue(key, out var jpeg))
+            {
+                jpeg = MediaCover.Resize(await File.ReadAllBytesAsync(image), 320);
+                if (jpeg == null) return Results.NotFound();
+                if (coverCache.Count > 400) coverCache.Clear();
+                coverCache[key] = jpeg;
+            }
+            return Results.File(jpeg, "image/jpeg");
+        });
+
         // Picture of what plays now, for the player bar. Made once per file.
         var thumbCache = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
         group.MapGet("/current-thumbnail", async () =>
@@ -175,9 +196,8 @@ public static class MediaPlayerEndpoints
             if (string.IsNullOrWhiteSpace(source)) return Results.Json(new { success = true, thumbnail = (string?)null });
             if (!thumbCache.TryGetValue(source, out var thumb))
             {
-                // A video frame 30 s in (past black intros); the embedded cover of an audio file.
-                thumb = await MediaProbeService.ExtractThumbnailAsync(source, 160, 90,
-                    mediaService.IsAudioPlayback ? 0 : 30);
+                // Artwork next to the file (Jellyfin, Kodi), the embedded cover, or a telling frame of a film.
+                thumb = await MediaCover.FindAsync(source, 600, mediaService.IsAudioPlayback);
                 if (thumb != null)
                 {
                     if (thumbCache.Count > 100) thumbCache.Clear();

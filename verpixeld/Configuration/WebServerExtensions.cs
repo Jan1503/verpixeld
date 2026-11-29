@@ -102,6 +102,13 @@ public static class WebServerExtensions
                     $"[SLOW] {context.Request.Method} {context.Request.Path} took {sw.ElapsedMilliseconds}ms");
         });
 
+        // The address the web UI is opened under, for the big audio panels (verpixeld.Services.PublicAddress).
+        app.Use(async (context, next) =>
+        {
+            verpixeld.Services.PublicAddress.Note(context.Request);
+            await next();
+        });
+
         // HTTP to HTTPS redirect (only when HTTPS is actually enabled)
         if (enableHttpsRedirect && certificate != null)
             app.Use(async (context, next) =>

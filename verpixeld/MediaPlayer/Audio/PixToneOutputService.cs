@@ -1147,7 +1147,8 @@ public sealed class PixToneOutputService
             if (LooksLikePicture(source))
                 return await CoverHttp.GetByteArrayAsync(source).ConfigureAwait(false);
         }
-        var thumb = await MediaProbeService.ExtractThumbnailAsync(source, 160, 160).ConfigureAwait(false);
+        // Artwork next to the file, the embedded cover, or a telling frame (not the black first seconds).
+        var thumb = await MediaCover.FindAsync(source, 320).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(thumb)) return null;
         var comma2 = thumb.IndexOf(',');
         if (comma2 < 0) return null;
@@ -1168,17 +1169,29 @@ public sealed class PixToneOutputService
     {
         using var bmp = SKBitmap.Decode(encoded);
         if (bmp == null || bmp.Width < 2 || bmp.Height < 2) return null;
-        var side = Math.Min(bmp.Width, bmp.Height);
-        var cropX = (bmp.Width - side) / 2;
-        var cropY = (bmp.Height - side) / 2;
         var info = new SKImageInfo(PixToneProtocol.CoverSize, PixToneProtocol.CoverSize, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var scaled = new SKBitmap(info);
         using (var canvas = new SKCanvas(scaled))
         {
             canvas.Clear(SKColors.Black);
-            canvas.DrawBitmap(bmp,
-                new SKRect(cropX, cropY, cropX + side, cropY + side),
-                new SKRect(0, 0, info.Width, info.Height));
+            var aspect = bmp.Width / (float)bmp.Height;
+            if (aspect is > 0.8f and < 1.25f)
+            {
+                // Nearly square (album covers): the middle, filling the tile.
+                var side = Math.Min(bmp.Width, bmp.Height);
+                var cropX = (bmp.Width - side) / 2;
+                var cropY = (bmp.Height - side) / 2;
+                canvas.DrawBitmap(bmp, new SKRect(cropX, cropY, cropX + side, cropY + side),
+                    new SKRect(0, 0, info.Width, info.Height));
+            }
+            else
+            {
+                // Posters and film frames: all of it, with black bars, so the title is not cut off.
+                var scale = Math.Min(info.Width / (float)bmp.Width, info.Height / (float)bmp.Height);
+                var w = bmp.Width * scale;
+                var h = bmp.Height * scale;
+                canvas.DrawBitmap(bmp, new SKRect((info.Width - w) / 2, (info.Height - h) / 2, (info.Width + w) / 2, (info.Height + h) / 2));
+            }
         }
         var rgb = new byte[PixToneProtocol.CoverSize * PixToneProtocol.CoverSize * 2];
         var n = 0;

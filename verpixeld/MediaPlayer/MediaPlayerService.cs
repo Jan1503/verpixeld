@@ -707,7 +707,16 @@ public class MediaPlayerService : IDisposable
         Interlocked.Exchange(ref _userInitiatedStop, userInitiated ? 1 : 0);
         _log.LogInformation("Stopping... (userInitiated={UserInitiated}, keepOverlay={KeepOverlay})", userInitiated, keepOverlay);
 
-        await _videoPlayer.StopAsync();
+        // The state below must be cleared even when stopping the player fails; a stuck "radio playing"
+        // made the next film count as sound only (no wall picture to the panels).
+        try
+        {
+            await _videoPlayer.StopAsync();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Stopping the player failed, clearing anyway: {Message}", ex.Message);
+        }
         _audio.StopMod();
 
         if (!keepOverlay)

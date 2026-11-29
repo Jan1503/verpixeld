@@ -157,6 +157,8 @@ public sealed class PanelBridgeService
     private IEnumerable<byte[]> Packets()
     {
         var packets = new List<byte[]>();
+        // The web UI's address, for panels that use the API (reTerminal); tiny, so it goes every time.
+        if (PublicAddress.Url is { } url) packets.Add(PixToneProtocol.ApiPacket(url));
 
         var now = DateTime.UtcNow;
         bool resend;
