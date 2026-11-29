@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.Json;
 using System.Text.Json.Nodes;
 using SkiaSharp;
 using verpixeld.Configuration;
@@ -7,7 +8,9 @@ using PixTone;
 namespace verpixeld.MediaPlayer.Audio;
 
 /// <summary>
-///     The selected verpixeld audio board. FFmpeg stays here; packets go out through <see cref="PixToneSender"/>.
+///     The audio panels (<see cref="AudioPanel" />): every enabled one gets the play state, lists, title,
+///     cover, clock and wall picture, and its keys control verpixeld; the ones marked for audio play the
+///     sound, all from one schedule. FFmpeg stays here; packets go out through <see cref="PixToneSender"/>.
 /// </summary>
 [LogTag("PIXTONE")]
 public sealed class PixToneOutputService
@@ -19,65 +22,117 @@ public sealed class PixToneOutputService
     private PixToneSender? _liveSender;
     private List<AudioAnnouncement> _seen = [];
 
+    /// <summary>The panels with their connection state. Replaced as a whole on every change.</summary>
+    private volatile PanelLink[] _links = [];
+
     public bool WallPreview { get; private set; }
     public int PreviewFps { get; private set; } = 20;
-    public int PreviewWidth { get; private set; } = 480;
     public bool PreviewFill { get; private set; }
 
     private readonly object _snapGate = new();
     private readonly byte[] _encode = new byte[PixToneProtocol.PreviewWidthMax * PixToneProtocol.PreviewHeightMax * 2];
-    private readonly byte[] _snap = new byte[PixToneProtocol.PreviewWidthMax * PixToneProtocol.PreviewHeightMax * 2];
+    private readonly Dictionary<int, Snapshot> _snaps = new();
+
+    /// <summary>Released when a new wall picture is ready, so the feed sends it at once.</summary>
+    private readonly SemaphoreSlim _frameReady = new(0, 1);
+
+    // The wall in its real size for JPEG panels: copied on the render thread, encoded on the feed's.
+    private byte[] _jpegPixels = [];
+    private int _jpegW, _jpegH, _jpegSerial, _jpegEncodedSerial;
+    private byte[]? _jpeg;
+    private int _jpegOutW, _jpegOutH;
+
+    /// <summary>JPEG quality for the wall picture; the walls are small, so this stays well under 30 KB.</summary>
+    private const int JpegQuality = 75;
+
+    /// <summary>Wider walls are scaled down to this for JPEG panels (no panel shows more).</summary>
+    private const int JpegMaxWidth = 1280;
     private long _lastNote;
-    private int _snapSerial;
-    private int _sentSerial;
-    private int _snapY;
-    private int _snapRows;
-    private int _snapW;
-    private int _snapH;
+
+    /// <summary>The wall picture at one width, for the panels that want that width.</summary>
+    private sealed class Snapshot
+    {
+        public readonly byte[] Data = new byte[PixToneProtocol.PreviewWidthMax * PixToneProtocol.PreviewHeightMax * 2];
+        public int Serial, Y, Rows, W, H;
+    }
+
+    /// <summary>One panel and its sockets. The settings part is replaced, never changed in place.</summary>
+    private sealed class PanelLink(AudioPanel panel)
+    {
+        public AudioPanel Panel = panel;
+        public string Host => Panel.Host;
+        public PixToneSender? Sender;
+        public PixToneSender? PicSender;
+        public int PicPort = PixToneProtocol.Port;
+
+        /// <summary>The picture port the board reported ("pic" in /status); 7779 until it answered.</summary>
+        public int WantPicPort = PixToneProtocol.Port;
+        public DateTime NextStatus = DateTime.MinValue;
+        public DateTime LastSeen = DateTime.MinValue;
+        public int LastUptime = -1;
+        public int SentSerial;
+        public int SentJpegSerial;
+
+        /// <summary>The board takes JPEG wall pictures ("jpg":1 in /status).</summary>
+        public bool Jpeg;
+        public string Name = "";
+        public string Version = "";
+        public (int Volume, bool Muted)? Reported;
+        public bool Online => DateTime.UtcNow - LastSeen < TimeSpan.FromSeconds(5);
+
+        public void Close()
+        {
+            Sender?.Dispose();
+            Sender = null;
+            PicSender?.Dispose();
+            PicSender = null;
+        }
+    }
 
     public PixToneOutputService(ILogger<PixToneOutputService> log)
     {
         _log = log;
         Load();
-        _ = Task.Run(FeedBoard);
-        _ = Task.Run(WatchBoardVolume);
+        _ = Task.Run(FeedPanels);
+        _ = Task.Run(WatchPanels);
     }
 
-    /// <summary>Raised when the board's own volume or mute (panel, board web page) changed.</summary>
+    /// <summary>Raised when a board's own volume or mute (panel, board web page) changed.</summary>
     public event Action? VolumeChanged;
 
     /// <summary>What the host is playing, for the panel's transport row (<c>VPLY</c>). Set by the media player.</summary>
     public Func<PanelPlayInfo>? PlayStateSource { get; set; }
 
     /// <summary>
-    ///     A button on the board's panel (<c>VKEY</c>): key, argument, list generation.
+    ///     A button on a panel (<c>VKEY</c>): key, argument, list generation.
     ///     Repeats of one press are already dropped.
     /// </summary>
     public event Action<PanelKey, ushort, byte>? PanelKeyPressed;
 
-    /// <summary>More panel datagrams (<c>VSET</c>, <c>VLST</c>), asked for about once a second.</summary>
+    /// <summary>The panel lists (<c>VLST</c>), asked for about once a second and sent to every panel.</summary>
     public Func<IEnumerable<byte[]>>? PanelPackets { get; set; }
+
+    /// <summary>The settings datagram (<c>VSET</c>) for a panel that does or does not dim with the wall.</summary>
+    public Func<bool, byte[]>? PanelSettings { get; set; }
 
     private volatile bool _panelKick;
 
-    /// <summary>True while the wall picture should not go to the board (music, radio).</summary>
+    /// <summary>True while the wall picture should not go to the panels (music, radio).</summary>
     public Func<bool>? SuppressPreview { get; set; }
 
-    /// <summary>The board answered its /status poll within the last few seconds.</summary>
-    public bool BoardOnline => IsSelected && DateTime.UtcNow - _lastSeen < TimeSpan.FromSeconds(5);
-    private DateTime _lastSeen = DateTime.MinValue;
+    /// <summary>The main audio board answered its /status poll within the last few seconds.</summary>
+    public bool BoardOnline => Primary?.Online == true;
 
-    // What the board should be showing. A board that restarts has forgotten both, so they go
+    // What the panels should be showing. A panel that restarts has forgotten both, so they go
     // out again when its uptime drops or it comes back after being unreachable.
     private string? _shownTitle;
     private byte[]? _shownCover;
-    private int _lastUptime = -1;
     private DateTime _nextTitle = DateTime.MinValue;
 
     private float[]? _bands;
     private DateTime _bandsAt = DateTime.MinValue;
 
-    /// <summary>The board's spectrum (0–1, low to high), when it came within the last half second.</summary>
+    /// <summary>A board's spectrum (0–1, low to high), when it came within the last half second.</summary>
     public float[]? LatestBands
     {
         get
@@ -94,8 +149,19 @@ public sealed class PixToneOutputService
 
     private DateTime _localVolumeAt = DateTime.MinValue;
 
-    public bool IsSelected { get; private set; }
-    public string Host { get; private set; } = "";
+    /// <summary>The main audio board: the first panel that plays the sound.</summary>
+    private PanelLink? Primary => _links.FirstOrDefault(l => l.Panel is { Enabled: true, Audio: true });
+
+    /// <summary>The sound goes to at least one panel.</summary>
+    public bool IsSelected => Primary != null;
+
+    /// <summary>Address of the main audio board, or "".</summary>
+    public string Host => Primary?.Host ?? "";
+
+    /// <summary>Addresses of all panels that play the sound, the main board first.</summary>
+    public IReadOnlyList<string> AudioHosts =>
+        _links.Where(l => l.Panel is { Enabled: true, Audio: true }).Select(l => l.Host).ToList();
+
     public int Volume { get; private set; } = 70;
     public bool Muted { get; private set; }
 
@@ -104,22 +170,149 @@ public sealed class PixToneOutputService
         get { lock (_gate) return _seen.ToList(); }
     }
 
-    public void Select(string host)
+    public IReadOnlyList<AudioPanelStatus> Panels
     {
-        host = host.Trim();
-        if (!System.Net.IPAddress.TryParse(host, out _))
-            throw new ArgumentException("IPv4 address required");
-        Host = host;
-        IsSelected = true;
-        Save();
+        get
+        {
+            var primary = Primary;
+            return _links.Select(l => new AudioPanelStatus(l.Host, l.Panel.Enabled, l.Panel.Audio,
+                l.Panel.PreviewWidth, l.Panel.FollowsWall, l.Online, l.Name, l.Version,
+                ReferenceEquals(l, primary))).ToList();
+        }
     }
 
+    /// <summary>
+    ///     A sender for the sound: to the main board, mirrored to every other audio panel. Null when no
+    ///     panel plays the sound. The caller disposes it.
+    /// </summary>
+    public PixToneSender? CreateAudioSender()
+    {
+        var hosts = AudioHosts;
+        if (hosts.Count == 0) return null;
+        var sender = new PixToneSender(hosts[0]);
+        foreach (var other in hosts.Skip(1)) sender.AddMirror(other);
+        return sender;
+    }
+
+    private static string CheckHost(string host)
+    {
+        host = (host ?? "").Trim();
+        if (!System.Net.IPAddress.TryParse(host, out var ip) ||
+            ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
+            throw new ArgumentException("IPv4 address required");
+        return host;
+    }
+
+    /// <summary>Changes the panel list under the lock, then saves it and lets the panels know.</summary>
+    private void Mutate(Func<List<PanelLink>, bool> change)
+    {
+        bool changed;
+        lock (_gate)
+        {
+            var list = _links.ToList();
+            changed = change(list);
+            if (changed) _links = list.ToArray();
+        }
+        if (!changed) return;
+        Save();
+        KickPanel();
+    }
+
+    /// <summary>The audio output selector: this panel plays the sound, the others stop playing it.</summary>
+    public void Select(string host)
+    {
+        host = CheckHost(host);
+        Mutate(list =>
+        {
+            if (list.All(l => l.Host != host)) list.Add(new PanelLink(new AudioPanel { Host = host }));
+            for (var i = 0; i < list.Count; i++)
+            {
+                var p = list[i].Panel.Copy();
+                var mine = list[i].Host == host;
+                p.Audio = mine;
+                if (mine) p.Enabled = true;
+                list[i].Panel = p;
+            }
+            // The chosen board leads: volume and spectrum come from it.
+            var chosen = list.First(l => l.Host == host);
+            list.Remove(chosen);
+            list.Insert(0, chosen);
+            return true;
+        });
+        _log.LogInformation("Sound to {Host}", host);
+    }
+
+    /// <summary>Another output took over: no panel plays the sound. The panels stay remotes.</summary>
     public void Deselect()
     {
-        if (!IsSelected) return;
-        IsSelected = false;
-        Save();
+        Mutate(list =>
+        {
+            var any = false;
+            foreach (var link in list.Where(l => l.Panel.Audio))
+            {
+                var p = link.Panel.Copy();
+                p.Audio = false;
+                link.Panel = p;
+                any = true;
+            }
+            return any;
+        });
     }
+
+    /// <summary>Adds a panel (enabled, without sound). Known panels stay as they are.</summary>
+    public void AddPanel(string host)
+    {
+        host = CheckHost(host);
+        Mutate(list =>
+        {
+            if (list.Any(l => l.Host == host)) return false;
+            list.Add(new PanelLink(new AudioPanel { Host = host }));
+            return true;
+        });
+        _log.LogInformation("Panel {Host} added", host);
+    }
+
+    public bool RemovePanel(string host)
+    {
+        PanelLink? gone = null;
+        Mutate(list =>
+        {
+            gone = list.FirstOrDefault(l => l.Host == host);
+            return gone != null && list.Remove(gone);
+        });
+        if (gone == null) return false;
+        _log.LogInformation("Panel {Host} removed", host);
+        return true;
+    }
+
+    /// <summary>Changes one panel's settings; null leaves a value as it is.</summary>
+    public bool UpdatePanel(string host, bool? enabled = null, bool? audio = null, int? previewWidth = null,
+        bool? followsWall = null)
+    {
+        var found = false;
+        Mutate(list =>
+        {
+            var link = list.FirstOrDefault(l => l.Host == host);
+            if (link == null) return false;
+            found = true;
+            var p = link.Panel.Copy();
+            if (enabled.HasValue) p.Enabled = enabled.Value;
+            if (audio.HasValue) p.Audio = audio.Value;
+            // Sound needs the panel; switching it off stops the sound there too.
+            if (audio == true) p.Enabled = true;
+            if (enabled == false) p.Audio = false;
+            if (previewWidth.HasValue) p.PreviewWidth = AudioPanel.NormalizeWidth(previewWidth.Value);
+            if (followsWall.HasValue) p.FollowsWall = followsWall.Value;
+            link.Panel = p;
+            return true;
+        });
+        if (found)
+            _log.LogInformation("Panel {Host}: {State}", host, Describe(_links.First(l => l.Host == host).Panel));
+        return found;
+    }
+
+    private static string Describe(AudioPanel p) =>
+        $"{(p.Enabled ? "on" : "off")}{(p.Audio ? ", sound" : "")}, width {p.PreviewWidth}{(p.FollowsWall ? ", dims with the wall" : "")}";
 
     public void SetVolume(int volumePercent, bool? mute = null)
     {
@@ -142,28 +335,28 @@ public sealed class PixToneOutputService
     {
         var found = await AudioDiscovery.ScanAsync(TimeSpan.FromSeconds(2), ct).ConfigureAwait(false);
         lock (_gate) _seen = found.ToList();
-        if (!string.IsNullOrWhiteSpace(Host))
+        foreach (var link in _links)
         {
-            var known = await AudioDiscovery.QueryStatusAsync(Host, ct: ct).ConfigureAwait(false);
-            if (known != null)
+            var known = await AudioDiscovery.QueryStatusAsync(link.Host, ct: ct).ConfigureAwait(false);
+            if (known == null) continue;
+            lock (_gate)
             {
-                lock (_gate)
-                {
-                    _seen.RemoveAll(b => b.Host == known.Host);
-                    _seen.Insert(0, known);
-                }
+                _seen.RemoveAll(b => b.Host == known.Host);
+                _seen.Insert(0, known);
             }
         }
         return Seen;
     }
 
     /// <summary>
-    ///     Starts FFmpeg writing 48 kHz stereo s16le to stdout and pumps it to the board.
+    ///     Starts FFmpeg writing 48 kHz stereo s16le to stdout and pumps it to the audio panels.
     ///     The returned process is the caller's to kill; closing it ends the pump.
     /// </summary>
     public Process? StartDecoder(string argsBeforePcm, string? title, CancellationToken ct)
     {
-        if (!IsSelected || string.IsNullOrWhiteSpace(Host)) return null;
+        var sender = CreateAudioSender();
+        if (sender == null) return null;
+        title = PanelTitle.Clean(title);
         var args = argsBeforePcm.Trim() + " -c:a pcm_s16le -ar 48000 -ac 2 -f s16le pipe:1";
         var psi = new ProcessStartInfo("ffmpeg", args)
         {
@@ -182,9 +375,13 @@ public sealed class PixToneOutputService
         _audioStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = _audioStarted;
         var proc = Process.Start(psi);
-        if (proc == null) return null;
+        if (proc == null)
+        {
+            sender.Dispose();
+            return null;
+        }
 
-        var host = Host;
+        var hosts = string.Join(", ", AudioHosts);
         var stdout = proc.StandardOutput.BaseStream;
         var stderr = proc.StandardError;
         _ = Task.Run(async () =>
@@ -202,24 +399,23 @@ public sealed class PixToneOutputService
         }, ct);
         _ = Task.Run(async () =>
         {
-        var sender = new PixToneSender(host);
-        _liveSender = sender;
-        IsStreaming = true;
-        try
-        {
-            if (!string.IsNullOrWhiteSpace(title)) sender.SetTitle(title);
-            await sender.PumpAsync(stdout, ct, () => started.TrySetResult()).ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) { }
-        catch (Exception ex) { _log.LogWarning("{Message}", ex.Message); }
-        finally
-        {
-            IsStreaming = false;
-            if (ReferenceEquals(_liveSender, sender)) _liveSender = null;
-            sender.Dispose();
-        }
+            _liveSender = sender;
+            IsStreaming = true;
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(title)) sender.SetTitle(title);
+                await sender.PumpAsync(stdout, ct, () => started.TrySetResult()).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) { }
+            catch (Exception ex) { _log.LogWarning("{Message}", ex.Message); }
+            finally
+            {
+                IsStreaming = false;
+                if (ReferenceEquals(_liveSender, sender)) _liveSender = null;
+                sender.Dispose();
+            }
         }, ct);
-        _log.LogInformation("streaming to {Host}:{Port}", host, PixToneProtocol.Port);
+        _log.LogInformation("streaming to {Hosts}:{Port}", hosts, PixToneProtocol.Port);
         return proc;
     }
 
@@ -241,57 +437,88 @@ public sealed class PixToneOutputService
     }
 
     /// <summary>
-    ///     The panel sets volume on its own. Read it back once a second so verpixeld shows what the
-    ///     board plays. Skipped for 2 s after a change from here, so a VVOL in flight is not undone.
+    ///     Polls every panel's /status once a second: online state, restarts (title and cover go out again),
+    ///     and the volume set on an audio panel itself, which verpixeld then shows and passes on to the other
+    ///     audio panels. Volume read-back waits 2 s after a change from here, so a VVOL in flight is not undone.
     /// </summary>
-    private async Task WatchBoardVolume()
+    private async Task WatchPanels()
     {
         while (true)
         {
             await Task.Delay(1000).ConfigureAwait(false);
             try
             {
-                var host = Host;
-                if (!IsSelected || string.IsNullOrWhiteSpace(host)) continue;
-                var board = await AudioDiscovery.QueryStatusAsync(host).ConfigureAwait(false);
-                if (board == null || host != Host) continue;
-                var wasAway = _lastSeen != DateTime.MinValue && DateTime.UtcNow - _lastSeen > TimeSpan.FromSeconds(5);
-                var restarted = _lastUptime >= 0 && board.Uptime + 3 < _lastUptime;
-                _lastUptime = board.Uptime;
-                _lastSeen = DateTime.UtcNow;
-                if (restarted || wasAway)
-                {
-                    _log.LogInformation("Board {State}: sending title and cover again", restarted ? "restarted" : "is back");
-                    _ = Task.Run(() => ResendShownAsync(host));
-                }
-                else if (DateTime.UtcNow >= _nextTitle && _shownTitle != null)
-                {
-                    // A lost VTIT costs nothing to repeat; the board ignores an unchanged title.
-                    _nextTitle = DateTime.UtcNow.AddSeconds(15);
-                    SendTitle(host, _shownTitle);
-                }
-                if (DateTime.UtcNow - _localVolumeAt < TimeSpan.FromSeconds(2)) continue;
-                var vol = Math.Clamp(board.Volume, 0, 100);
-                if (vol == Volume && board.Muted == Muted) continue;
-                Volume = vol;
-                Muted = board.Muted;
-                Save();
-                _log.LogInformation("board volume {Vol}{Value}", vol, (Muted ? " muted" : ""));
-                VolumeChanged?.Invoke();
+                var links = _links.Where(l => l.Panel.Enabled).ToArray();
+                if (links.Length == 0) continue;
+                var boards = await Task.WhenAll(links.Select(l => AudioDiscovery.QueryStatusAsync(l.Host)))
+                    .ConfigureAwait(false);
+                for (var i = 0; i < links.Length; i++)
+                    if (boards[i] != null)
+                        NoteStatus(links[i], boards[i]!);
             }
             catch (Exception ex)
             {
-                _log.LogWarning("volume read: {Message}", ex.Message);
+                _log.LogWarning("panel status: {Message}", ex.Message);
             }
         }
     }
 
+    private void NoteStatus(PanelLink link, AudioAnnouncement board)
+    {
+        var wasAway = link.LastSeen != DateTime.MinValue && DateTime.UtcNow - link.LastSeen > TimeSpan.FromSeconds(5);
+        var restarted = link.LastUptime >= 0 && board.Uptime + 3 < link.LastUptime;
+        link.LastUptime = board.Uptime;
+        link.LastSeen = DateTime.UtcNow;
+        link.Name = board.Name;
+        link.Version = board.Version;
+        link.Jpeg = board.Jpeg;
+        link.WantPicPort = board.PicturePort > 0 ? board.PicturePort : PixToneProtocol.Port;
+        if (restarted || wasAway)
+        {
+            _log.LogInformation("Panel {Host} {State}: sending title and cover again", link.Host,
+                restarted ? "restarted" : "is back");
+            _ = Task.Run(() => ResendShownAsync(link));
+        }
+        else if (ReferenceEquals(link, Primary) && DateTime.UtcNow >= _nextTitle && _shownTitle != null)
+        {
+            // A lost VTIT costs nothing to repeat; the boards ignore an unchanged title.
+            _nextTitle = DateTime.UtcNow.AddSeconds(15);
+            foreach (var l in _links.Where(l => l.Panel.Enabled)) SendTitle(l.Host, _shownTitle);
+        }
+
+        if (!link.Panel.Audio) return;
+        var reported = (Math.Clamp(board.Volume, 0, 100), board.Muted);
+        var before = link.Reported;
+        link.Reported = reported;
+        if (DateTime.UtcNow - _localVolumeAt < TimeSpan.FromSeconds(2)) return;
+        if (reported == (Volume, Muted)) return;
+        // The main board's volume counts from the start (it was the only board before); another audio
+        // panel only when someone turned it there, otherwise it gets verpixeld's volume.
+        var turnedThere = before != null && before != reported;
+        if (!turnedThere && !(before == null && ReferenceEquals(link, Primary)))
+        {
+            PushVolume(link.Host);
+            return;
+        }
+        Volume = reported.Item1;
+        Muted = reported.Item2;
+        Save();
+        _log.LogInformation("panel {Host} volume {Vol}{Value}", link.Host, Volume, Muted ? " muted" : "");
+        foreach (var other in _links.Where(l => l.Panel is { Enabled: true, Audio: true } && l != link))
+            PushVolume(other.Host);
+        VolumeChanged?.Invoke();
+    }
+
     private void PushVolume()
     {
-        if (string.IsNullOrWhiteSpace(Host)) return;
+        foreach (var host in AudioHosts) PushVolume(host);
+    }
+
+    private void PushVolume(string host)
+    {
         try
         {
-            using var sender = new PixToneSender(Host);
+            using var sender = new PixToneSender(host);
             sender.SetVolume(Volume, Muted);
         }
         catch (Exception ex)
@@ -303,18 +530,49 @@ public sealed class PixToneOutputService
     private void Load()
     {
         var o = AppSettingsStore.Get<PixToneOptions>("PixTone");
-        if (string.IsNullOrWhiteSpace(o.Host))
+        if (string.IsNullOrWhiteSpace(o.Host) && o.Panels is not { Count: > 0 })
             o = AppSettingsStore.Get<PixToneOptions>("Vap1");
-        Host = o.Host ?? "";
-        IsSelected = o.Selected && !string.IsNullOrWhiteSpace(Host);
         Volume = Math.Clamp(o.Volume, 0, 100);
         Muted = o.Muted;
         WallPreview = o.WallPreview;
         var fps = o.PreviewFps;
         if (fps is 0 or 8 or 10) fps = 20;
         PreviewFps = Math.Clamp(fps, 1, 30);
-        PreviewWidth = NormalizeWidth(o.PreviewWidth == 0 ? 480 : o.PreviewWidth);
         PreviewFill = o.PreviewFill;
+        _links = PanelsFrom(o).Select(p => new PanelLink(p)).ToArray();
+    }
+
+    /// <summary>
+    ///     The stored panels. Settings from before the list held one board (Host, Selected, PreviewWidth,
+    ///     PanelFollowsWall); that board becomes the first panel, nothing is lost.
+    /// </summary>
+    internal static List<AudioPanel> PanelsFrom(PixToneOptions o)
+    {
+        var list = new List<AudioPanel>();
+        if (o.Panels is { Count: > 0 })
+        {
+            foreach (var p in o.Panels)
+            {
+                if (string.IsNullOrWhiteSpace(p.Host) || !System.Net.IPAddress.TryParse(p.Host.Trim(), out _)) continue;
+                if (list.Any(x => x.Host == p.Host.Trim())) continue;
+                var copy = p.Copy();
+                copy.Host = p.Host.Trim();
+                copy.PreviewWidth = AudioPanel.NormalizeWidth(p.PreviewWidth == 0 ? 480 : p.PreviewWidth);
+                if (!copy.Enabled) copy.Audio = false;
+                list.Add(copy);
+            }
+            return list;
+        }
+        if (!string.IsNullOrWhiteSpace(o.Host) && System.Net.IPAddress.TryParse(o.Host.Trim(), out _))
+            list.Add(new AudioPanel
+            {
+                Host = o.Host.Trim(),
+                Enabled = o.Selected,
+                Audio = o.Selected,
+                PreviewWidth = AudioPanel.NormalizeWidth(o.PreviewWidth == 0 ? 480 : o.PreviewWidth),
+                FollowsWall = o.PanelFollowsWall
+            });
+        return list;
     }
 
     private void Save()
@@ -322,17 +580,21 @@ public sealed class PixToneOutputService
         // A volume change must never fail because the settings file could not be written.
         try
         {
+            var panels = _links.Select(l => l.Panel).ToList();
             AppSettingsStore.Update(root =>
             {
                 var section = AppSettingsStore.Section(root, "PixTone");
+                // Host and Selected stay for an older verpixeld: the main audio board.
                 AppSettingsStore.Set(section, "Host", JsonValue.Create(Host));
                 AppSettingsStore.Set(section, "Selected", JsonValue.Create(IsSelected));
                 AppSettingsStore.Set(section, "Volume", JsonValue.Create(Volume));
                 AppSettingsStore.Set(section, "Muted", JsonValue.Create(Muted));
                 AppSettingsStore.Set(section, "WallPreview", JsonValue.Create(WallPreview));
                 AppSettingsStore.Set(section, "PreviewFps", JsonValue.Create(PreviewFps));
-                AppSettingsStore.Set(section, "PreviewWidth", JsonValue.Create(PreviewWidth));
                 AppSettingsStore.Set(section, "PreviewFill", JsonValue.Create(PreviewFill));
+                AppSettingsStore.Set(section, "Panels", JsonSerializer.SerializeToNode(panels));
+                section.Remove("PreviewWidth");
+                section.Remove("PanelFollowsWall");
             });
         }
         catch (Exception ex)
@@ -355,48 +617,31 @@ public sealed class PixToneOutputService
         _log.LogInformation("preview fps {PreviewFps}", PreviewFps);
     }
 
-    public void SetPreviewWidth(int width)
-    {
-        PreviewWidth = NormalizeWidth(width);
-        Save();
-        _log.LogInformation("preview width {PreviewWidth}", PreviewWidth);
-    }
-
     public void SetPreviewFill(bool on)
     {
         PreviewFill = on;
         Save();
-        PushFill();
+        foreach (var link in _links.Where(l => l.Panel.Enabled))
+        {
+            try
+            {
+                using var sender = new PixToneSender(link.Host);
+                sender.SendControl(PixToneProtocol.FillPacket(PreviewFill));
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning("fill: {Message}", ex.Message);
+            }
+        }
         _log.LogInformation("Preview fill {State}", on ? "on" : "off");
-    }
-
-    private void PushFill()
-    {
-        if (string.IsNullOrWhiteSpace(Host) || !IsSelected) return;
-        try
-        {
-            using var sender = new PixToneSender(Host);
-            sender.SendControl(PixToneProtocol.FillPacket(PreviewFill));
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning("fill: {Message}", ex.Message);
-        }
-    }
-
-    private static int NormalizeWidth(int width)
-    {
-        if (width <= 160) return 160;
-        if (width <= 240) return 240;
-        return 480;
     }
 
     public void SetTrackTitle(string? title)
     {
+        title = PanelTitle.Clean(title);
         _shownTitle = title;
         _nextTitle = DateTime.UtcNow.AddSeconds(15);
-        if (string.IsNullOrWhiteSpace(Host) || !IsSelected) return;
-        SendTitle(Host, title);
+        foreach (var link in _links.Where(l => l.Panel.Enabled)) SendTitle(link.Host, title);
     }
 
     private void SendTitle(string host, string? title)
@@ -412,17 +657,18 @@ public sealed class PixToneOutputService
         }
     }
 
-    /// <summary>After a board restart: title, cover, volume and the panel data once it is ready.</summary>
-    private async Task ResendShownAsync(string host)
+    /// <summary>After a panel restart: title, cover, volume and the panel data once it is ready.</summary>
+    private async Task ResendShownAsync(PanelLink link)
     {
         try
         {
             // The board answers /status before its audio socket has settled; give it a moment.
             await Task.Delay(1500).ConfigureAwait(false);
-            if (host != Host || !IsSelected) return;
-            if (_shownTitle != null) SendTitle(host, _shownTitle);
+            if (!_links.Contains(link) || !link.Panel.Enabled) return;
+            if (_shownTitle != null) SendTitle(link.Host, _shownTitle);
             var cover = _shownCover;
-            if (cover != null) SendCover(host, cover);
+            if (cover != null) SendCover(link.Host, cover);
+            if (link.Panel.Audio) PushVolume(link.Host);
             KickPanel();
         }
         catch (Exception ex)
@@ -432,23 +678,122 @@ public sealed class PixToneOutputService
     }
 
     /// <summary>
-    ///     Called after the panel renderer has already taken the frame. Returns immediately when the
-    ///     preview is off. Sampling follows the selected rate and does not touch the panel sender.
+    ///     Called with the composed frame before the wall brightness (the panels dim on their own). Returns
+    ///     immediately when the preview is off; sampling follows the selected rate, once per width the
+    ///     panels want, and does not touch the panel senders.
     /// </summary>
     public void NoteFrame(SKBitmap bitmap)
     {
-        if (!WallPreview || !IsSelected) return;
+        if (!WallPreview) return;
+        var links = _links;
+        if (!links.Any(l => l.Panel.Enabled)) return;
         var now = Environment.TickCount64;
-        if (now - _lastNote < 1000 / Math.Clamp(PreviewFps, 1, 30)) return;
+        // A few ms of slack: frames come every 16.7 ms at 60 fps, and one that lands at 32.9 ms instead of 33
+        // would otherwise be skipped for the next at 50 ms, which turns 30 fps into about 20.
+        if (now - _lastNote < 1000 / Math.Clamp(PreviewFps, 1, 30) - 4) return;
         var src = bitmap.GetPixels();
         if (src == IntPtr.Zero || bitmap.Width < 2 || bitmap.Height < 2) return;
         _lastNote = now;
-        Downscale(bitmap, src);
+        foreach (var width in links.Where(l => l.Panel is { Enabled: true } && !l.Jpeg)
+                     .Select(l => l.Panel.PreviewWidth).Distinct())
+            Downscale(bitmap, src, width);
+        if (links.Any(l => l.Panel.Enabled && l.Jpeg)) CaptureForJpeg(bitmap, src);
+        if (_frameReady.CurrentCount == 0)
+        {
+            try { _frameReady.Release(); }
+            catch (SemaphoreFullException) { /* already signalled */ }
+        }
     }
 
-    private void Downscale(SKBitmap bitmap, IntPtr src)
+    /// <summary>A copy of the whole wall for the JPEG panels; the feed encodes it once per frame.</summary>
+    private void CaptureForJpeg(SKBitmap bitmap, IntPtr src)
     {
-        var dw = NormalizeWidth(PreviewWidth);
+        var w = bitmap.Width;
+        var h = bitmap.Height;
+        var rowBytes = w * 4;
+        lock (_snapGate)
+        {
+            if (_jpegPixels.Length != rowBytes * h) _jpegPixels = new byte[rowBytes * h];
+            for (var y = 0; y < h; y++)
+                System.Runtime.InteropServices.Marshal.Copy(src + y * bitmap.RowBytes, _jpegPixels, y * rowBytes, rowBytes);
+            _jpegW = w;
+            _jpegH = h;
+            _jpegSerial++;
+        }
+    }
+
+    /// <summary>The newest wall as JPEG (encoded once per frame for all JPEG panels), or null.</summary>
+    private (byte[] Data, int W, int H, int Serial)? EncodeJpeg()
+    {
+        byte[] pixels;
+        int w, h, serial;
+        lock (_snapGate)
+        {
+            if (_jpegSerial == 0) return null;
+            if (_jpegSerial == _jpegEncodedSerial && _jpeg != null) return (_jpeg, _jpegOutW, _jpegOutH, _jpegSerial);
+            pixels = _jpegPixels;
+            w = _jpegW;
+            h = _jpegH;
+            serial = _jpegSerial;
+        }
+        try
+        {
+            // Opaque: the wall has no transparency, and premultiplied pixels with stray alpha would darken.
+            var info = new SKImageInfo(w, h, SKColorType.Bgra8888, SKAlphaType.Opaque);
+            using var image = SKImage.FromPixelCopy(info, pixels);
+            SKImage source = image;
+            SKImage? scaled = null;
+            if (w > JpegMaxWidth)
+            {
+                var sh = Math.Max(1, h * JpegMaxWidth / w);
+                using var surface = SKSurface.Create(new SKImageInfo(JpegMaxWidth, sh));
+                surface.Canvas.DrawImage(image, new SKRect(0, 0, JpegMaxWidth, sh),
+                    new SKSamplingOptions(SKFilterMode.Linear));
+                scaled = surface.Snapshot();
+                source = scaled;
+            }
+            using var data = source.Encode(SKEncodedImageFormat.Jpeg, JpegQuality);
+            var jpeg = data.ToArray();
+            var outW = source.Width;
+            var outH = source.Height;
+            scaled?.Dispose();
+            lock (_snapGate)
+            {
+                _jpeg = jpeg;
+                _jpegOutW = outW;
+                _jpegOutH = outH;
+                _jpegEncodedSerial = serial;
+            }
+            return (jpeg, outW, outH, serial);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug("jpeg: {Message}", ex.Message);
+            return null;
+        }
+    }
+
+    /// <summary>Sends the newest JPEG wall picture to one panel, if it has not had it yet.</summary>
+    private async Task<bool> SendJpegAsync(PanelLink link)
+    {
+        if (link.PicSender is not { } picSender) return false;
+        if (EncodeJpeg() is not { } pic || pic.Serial == link.SentJpegSerial) return false;
+        link.SentJpegSerial = pic.Serial;
+        var i = 0;
+        foreach (var chunk in PixToneProtocol.JpegChunks((byte)pic.Serial, pic.W, pic.H, pic.Data))
+        {
+            picSender.SendControl(chunk);
+            // Two datagrams, then a millisecond: a picture as one burst loses pieces on Wi-Fi (the access
+            // point drops what it cannot pass on at once), and one lost piece costs the whole frame.
+            if (++i % 2 == 0) await Task.Delay(1).ConfigureAwait(false);
+        }
+        return true;
+    }
+
+    private void Downscale(SKBitmap bitmap, IntPtr src, int width)
+    {
+        var dw = AudioPanel.NormalizeWidth(width);
+        var key = dw;
         var dh = PixToneProtocol.PreviewHeightMax;
         var sw = bitmap.Width;
         var sh = bitmap.Height;
@@ -486,165 +831,209 @@ public sealed class PixToneOutputService
         }
         lock (_snapGate)
         {
-            Buffer.BlockCopy(local, 0, _snap, 0, _snap.Length);
-            _snapY = oy;
-            _snapRows = th;
-            _snapW = dw;
-            _snapH = dh;
-            _snapSerial++;
+            if (!_snaps.TryGetValue(key, out var snap)) _snaps[key] = snap = new Snapshot();
+            Buffer.BlockCopy(local, 0, snap.Data, 0, frameBytes);
+            snap.Y = oy;
+            snap.Rows = th;
+            snap.W = dw;
+            snap.H = dh;
+            snap.Serial++;
         }
     }
 
-    private async Task FeedBoard()
+    /// <summary>
+    ///     The panel feed: clock, fill, play state, settings and lists to every enabled panel, then each
+    ///     panel's wall picture. The lists are built once per pass and go to all panels alike.
+    /// </summary>
+    private async Task FeedPanels()
     {
         var chunk = new byte[PixToneProtocol.PictureChunkBytesFast];
-        PixToneSender? sender = null;
-        PixToneSender? picSender = null;
-        var senderHost = "";
-        var picPort = PixToneProtocol.Port;
         var nextClock = DateTime.UtcNow;
-        var nextStatus = DateTime.MinValue;
-        PixToneSender? listening = null;
         var nextPlay = DateTime.MinValue;
         var lastPlay = default(PanelPlayInfo);
+        var open = new List<PanelLink>();
         while (true)
         {
             try
             {
-                if (!IsSelected || string.IsNullOrWhiteSpace(Host))
+                var links = _links.Where(l => l.Panel.Enabled).ToList();
+                foreach (var gone in open.Where(l => !links.Contains(l)).ToList())
                 {
-                    sender?.Dispose();
-                    sender = null;
-                    picSender?.Dispose();
-                    picSender = null;
+                    gone.Close();
+                    open.Remove(gone);
+                }
+                if (links.Count == 0)
+                {
                     await Task.Delay(250).ConfigureAwait(false);
                     continue;
                 }
-                if (sender == null || senderHost != Host)
-                {
-                    sender?.Dispose();
-                    sender = new PixToneSender(Host);
-                    senderHost = Host;
-                    nextStatus = DateTime.MinValue;
-                }
-                // Newer boards take the preview on a port of its own ("pic" in /status), so a
-                // burst of picture chunks cannot crowd PCM out of the board's receive buffer.
-                if (DateTime.UtcNow >= nextStatus)
-                {
-                    var board = await AudioDiscovery.QueryStatusAsync(senderHost).ConfigureAwait(false);
-                    var port = board is { PicturePort: > 0 } ? board.PicturePort : PixToneProtocol.Port;
-                    nextStatus = DateTime.UtcNow.AddSeconds(board != null ? 30 : 10);
-                    if (port != picPort || picSender == null)
-                    {
-                        picSender?.Dispose();
-                        picSender = new PixToneSender(senderHost, port);
-                        if (port != picPort) _log.LogInformation("preview on UDP {Port}", port);
-                        picPort = port;
-                    }
-                }
+                foreach (var link in links)
+                    await OpenAsync(link, open).ConfigureAwait(false);
+
                 var now = DateTime.UtcNow;
                 if (now >= nextClock)
                 {
                     var local = BoardLocalNow();
-                    sender.SendControl(PixToneProtocol.ClockPacket(local.Hour, local.Minute, local.Second));
-                    sender.SendControl(PixToneProtocol.FillPacket(PreviewFill));
+                    var clock = PixToneProtocol.ClockPacket(local.Hour, local.Minute, local.Second);
+                    var fill = PixToneProtocol.FillPacket(PreviewFill);
+                    foreach (var link in links) SendSafe(link, clock, fill);
                     nextClock = now.AddSeconds(2);
                 }
-                // Play state for the panel: once a second, and at once when it changes. The board
-                // answers panel keys to this sender's port, so listen on it after its first send.
+                // Play state for the panels: once a second, and at once when it changes. The boards
+                // answer panel keys to the sender's port, so each sender is listened on.
                 var play = ReadPlayState();
                 if (now >= nextPlay || _panelKick || play.State != lastPlay.State || play.Flags != lastPlay.Flags ||
                     (play.Position - lastPlay.Position).Duration() > TimeSpan.FromSeconds(3))
                 {
                     _panelKick = false;
-                    sender.SendControl(PixToneProtocol.PlayPacket(play.State, play.Flags,
+                    var playPacket = PixToneProtocol.PlayPacket(play.State, play.Flags,
                         (uint)Math.Max(0, play.Position.TotalMilliseconds),
-                        (uint)Math.Max(0, play.Duration.TotalMilliseconds)));
+                        (uint)Math.Max(0, play.Duration.TotalMilliseconds));
                     lastPlay = play;
                     nextPlay = now.AddSeconds(1);
+                    var extra = new List<byte[]>();
+                    byte[]? follow = null, own = null;
                     try
                     {
-                        var extra = PanelPackets?.Invoke();
-                        if (extra != null)
-                            foreach (var datagram in extra)
-                                sender.SendControl(datagram);
+                        if (links.Any(l => l.Panel.FollowsWall)) follow = PanelSettings?.Invoke(true);
+                        if (links.Any(l => !l.Panel.FollowsWall)) own = PanelSettings?.Invoke(false);
+                        if (PanelPackets?.Invoke() is { } more) extra.AddRange(more);
                     }
                     catch (Exception ex)
                     {
                         _log.LogWarning("panel data: {Message}", ex.Message);
                     }
-                }
-                if (!ReferenceEquals(listening, sender))
-                {
-                    listening = sender;
-                    _ = Task.Run(() => ListenPanel(sender));
-                }
-                int serial, originY, rows, width, frameH;
-                byte[]? picture = null;
-                lock (_snapGate)
-                {
-                    serial = _snapSerial;
-                    var suppress = false;
-                    try { suppress = SuppressPreview?.Invoke() == true; } catch { /* keep sending */ }
-                    if (WallPreview && !suppress && serial != _sentSerial && serial != 0)
+                    foreach (var link in links)
                     {
-                        picture = (byte[])_snap.Clone();
-                        originY = _snapY;
-                        rows = _snapRows;
-                        width = _snapW;
-                        frameH = _snapH;
-                        _sentSerial = serial;
-                    }
-                    else
-                    {
-                        originY = 0;
-                        rows = 0;
-                        width = 0;
-                        frameH = 0;
+                        var settings = link.Panel.FollowsWall ? follow : own;
+                        SendSafe(link, playPacket);
+                        if (settings != null) SendSafe(link, settings);
+                        SendSafe(link, extra.ToArray());
                     }
                 }
-                if (picture == null)
-                {
-                    await Task.Delay(200).ConfigureAwait(false);
-                    continue;
-                }
-                if (width < 2) width = PixToneProtocol.PreviewWidth;
-                if (rows < 1) rows = 1;
-                var rowBytes = width * 2;
-                var packed = rows * rowBytes;
-                var chunkSize = width <= 160 ? PixToneProtocol.PictureChunkBytes : PixToneProtocol.PictureChunkBytesFast;
-                var frame = (byte)serial;
-                var chunks = (packed + chunkSize - 1) / chunkSize;
-                if (chunks > 160) chunks = 160;
-                var count = (byte)chunks;
-                var gap = Math.Max(1, 1000 / Math.Clamp(PreviewFps, 1, 30) / Math.Max(1, (int)count));
-                for (byte i = 0; i < count; i++)
-                {
-                    var off = i * chunkSize;
-                    var n = Math.Min(chunkSize, packed - off);
-                    picture.AsSpan(originY * rowBytes + off, n).CopyTo(chunk);
-                    picSender!.SendControl(PixToneProtocol.PictureChunk(
-                        frame, i, count, (byte)originY, (byte)rows, (ushort)width, (ushort)frameH,
-                        (ushort)chunkSize, chunk.AsSpan(0, n)));
-                    if (chunkSize <= PixToneProtocol.PictureChunkBytes)
+
+                // Pictures only to panels that answer: an unreachable one must not hold up the others (a
+                // failed send there used to drop every panel's sockets and pause the feed). Each panel's
+                // trouble stays its own.
+                if (WallPreview && !Suppressed())
+                    foreach (var link in links.Where(l => l.Online))
                     {
-                        if (gap > 0) await Task.Delay(gap).ConfigureAwait(false);
+                        try
+                        {
+                            if (link.Jpeg) await SendJpegAsync(link).ConfigureAwait(false);
+                            else await SendPictureAsync(link, chunk).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _log.LogDebug("{Host} picture: {Message}", link.Host, ex.Message);
+                        }
                     }
-                    else if ((i & 3) == 3)
-                        await Task.Delay(1).ConfigureAwait(false);
-                }
-                await Task.Delay(5).ConfigureAwait(false);
+                // Wake as soon as the next frame is ready; otherwise the play state is due within a second.
+                await _frameReady.WaitAsync(200).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 _log.LogWarning("idle feed: {Message}", ex.Message);
-                sender?.Dispose();
-                sender = null;
-                picSender?.Dispose();
-                picSender = null;
+                foreach (var link in open) link.Close();
+                open.Clear();
                 await Task.Delay(250).ConfigureAwait(false);
             }
         }
+    }
+
+    private bool Suppressed()
+    {
+        try { return SuppressPreview?.Invoke() == true; }
+        catch { return false; }
+    }
+
+    /// <summary>
+    ///     The panel's control sender, and its picture sender: newer boards take the preview on a port of
+    ///     their own ("pic" in /status), so a burst of picture chunks cannot crowd PCM out of the board's
+    ///     receive buffer.
+    /// </summary>
+    private Task OpenAsync(PanelLink link, List<PanelLink> open)
+    {
+        if (link.Sender == null)
+        {
+            link.Sender = new PixToneSender(link.Host);
+            link.NextStatus = DateTime.MinValue;
+            if (!open.Contains(link)) open.Add(link);
+            // Bind the local port with a first datagram, then listen for keys and the spectrum.
+            var local = BoardLocalNow();
+            link.Sender.SendControl(PixToneProtocol.ClockPacket(local.Hour, local.Minute, local.Second));
+            var sender = link.Sender;
+            _ = Task.Run(() => ListenPanel(sender, link.Host));
+            _panelKick = true;
+        }
+        // The picture port comes from the status poll (WatchPanels), never from a request in here: that
+        // waited up to 800 ms for a panel that is off and held up every panel's picture.
+        var port = link.WantPicPort;
+        if (port == link.PicPort && link.PicSender != null) return Task.CompletedTask;
+        link.PicSender?.Dispose();
+        link.PicSender = new PixToneSender(link.Host, port);
+        if (port != link.PicPort) _log.LogInformation("{Host}: preview on UDP {Port}", link.Host, port);
+        link.PicPort = port;
+        return Task.CompletedTask;
+    }
+
+    private void SendSafe(PanelLink link, params byte[][] datagrams)
+    {
+        try
+        {
+            foreach (var d in datagrams) link.Sender?.SendControl(d);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug("{Host}: {Message}", link.Host, ex.Message);
+        }
+    }
+
+    /// <summary>Sends the newest wall picture at this panel's width, if it has not had it yet.</summary>
+    private async Task<bool> SendPictureAsync(PanelLink link, byte[] chunk)
+    {
+        if (link.PicSender is not { } picSender) return false;
+        byte[] picture;
+        int serial, originY, rows, width, frameH;
+        lock (_snapGate)
+        {
+            if (!_snaps.TryGetValue(AudioPanel.NormalizeWidth(link.Panel.PreviewWidth), out var snap) ||
+                snap.Serial == 0 || snap.Serial == link.SentSerial)
+                return false;
+            picture = (byte[])snap.Data.Clone();
+            serial = snap.Serial;
+            originY = snap.Y;
+            rows = snap.Rows;
+            width = snap.W;
+            frameH = snap.H;
+            link.SentSerial = serial;
+        }
+        if (width < 2) width = PixToneProtocol.PreviewWidth;
+        if (rows < 1) rows = 1;
+        var rowBytes = width * 2;
+        var packed = rows * rowBytes;
+        var chunkSize = width <= 160 ? PixToneProtocol.PictureChunkBytes : PixToneProtocol.PictureChunkBytesFast;
+        var frame = (byte)serial;
+        var chunks = (packed + chunkSize - 1) / chunkSize;
+        if (chunks > 160) chunks = 160;
+        var count = (byte)chunks;
+        var gap = Math.Max(1, 1000 / Math.Clamp(PreviewFps, 1, 30) / Math.Max(1, (int)count));
+        for (byte i = 0; i < count; i++)
+        {
+            var off = i * chunkSize;
+            var n = Math.Min(chunkSize, packed - off);
+            picture.AsSpan(originY * rowBytes + off, n).CopyTo(chunk);
+            picSender.SendControl(PixToneProtocol.PictureChunk(
+                frame, i, count, (byte)originY, (byte)rows, (ushort)width, (ushort)frameH,
+                (ushort)chunkSize, chunk.AsSpan(0, n)));
+            if (chunkSize <= PixToneProtocol.PictureChunkBytes)
+            {
+                if (gap > 0) await Task.Delay(gap).ConfigureAwait(false);
+            }
+            else if ((i & 3) == 3)
+                await Task.Delay(1).ConfigureAwait(false);
+        }
+        return true;
     }
 
     private PanelPlayInfo ReadPlayState()
@@ -659,7 +1048,7 @@ public sealed class PixToneOutputService
         }
     }
 
-    private async Task ListenPanel(PixToneSender sender)
+    private async Task ListenPanel(PixToneSender sender, string host)
     {
         byte? lastSeq = null;
         var lastAt = DateTime.MinValue;
@@ -686,6 +1075,8 @@ public sealed class PixToneOutputService
             }
             if (PixToneProtocol.TryParseSpectrum(d, out var levels))
             {
+                // Several audio panels hear the same sound; the main board's spectrum is the one shown.
+                if (host != Host) continue;
                 _bands = levels;
                 _bandsAt = DateTime.UtcNow;
                 continue;
@@ -695,7 +1086,7 @@ public sealed class PixToneOutputService
             if (seq == lastSeq && now - lastAt < TimeSpan.FromSeconds(3)) continue;
             lastSeq = seq;
             lastAt = now;
-            _log.LogInformation("panel {Key}{Value}", key, (key == PanelKey.Seek ? $" {arg / 10.0:0.#}%" : ""));
+            _log.LogInformation("panel {Host} {Key}{Value}", host, key, (key == PanelKey.Seek ? $" {arg / 10.0:0.#}%" : ""));
             try
             {
                 PanelKeyPressed?.Invoke(key, arg, gen);
@@ -717,14 +1108,13 @@ public sealed class PixToneOutputService
     public void ShowCover(string? source)
     {
         var gen = Interlocked.Increment(ref _coverGen);
-        if (!IsSelected || string.IsNullOrWhiteSpace(Host)) return;
         if (string.IsNullOrWhiteSpace(source))
         {
             _shownCover = null;
             SendCoverClear();
             return;
         }
-        var host = Host;
+        if (!_links.Any(l => l.Panel.Enabled)) return;
         _ = Task.Run(async () =>
         {
             try
@@ -734,7 +1124,7 @@ public sealed class PixToneOutputService
                 var rgb = ToCoverRgb565(encoded);
                 if (gen != _coverGen || rgb == null) return;
                 _shownCover = rgb;
-                SendCover(host, rgb);
+                foreach (var link in _links.Where(l => l.Panel.Enabled)) SendCover(link.Host, rgb);
             }
             catch (Exception ex)
             {
@@ -807,15 +1197,17 @@ public sealed class PixToneOutputService
 
     private void SendCoverClear()
     {
-        if (string.IsNullOrWhiteSpace(Host)) return;
-        try
+        foreach (var link in _links.Where(l => l.Panel.Enabled))
         {
-            using var sender = new PixToneSender(Host);
-            sender.SendControl(PixToneProtocol.CoverClear());
-        }
-        catch (Exception ex)
-        {
-            _log.LogWarning("cover clear: {Message}", ex.Message);
+            try
+            {
+                using var sender = new PixToneSender(link.Host);
+                sender.SendControl(PixToneProtocol.CoverClear());
+            }
+            catch (Exception ex)
+            {
+                _log.LogWarning("cover clear: {Message}", ex.Message);
+            }
         }
     }
 
@@ -835,8 +1227,9 @@ public sealed class PixToneOutputService
         }
     }
 
-    private sealed class PixToneOptions
+    internal sealed class PixToneOptions
     {
+        public List<AudioPanel>? Panels { get; set; }
         public string? Host { get; set; }
         public bool Selected { get; set; }
         public int Volume { get; set; } = 70;
@@ -845,6 +1238,7 @@ public sealed class PixToneOutputService
         public int PreviewFps { get; set; } = 20;
         public int PreviewWidth { get; set; }
         public bool PreviewFill { get; set; }
+        public bool PanelFollowsWall { get; set; }
     }
 
     /// <summary>Berlin local time. The NAS image is UTC unless TZ is set, and the idle clock must follow the wall.</summary>

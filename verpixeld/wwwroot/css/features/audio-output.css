@@ -433,3 +433,20 @@
     grid-template-columns: 1fr;
   }
 }
+
+/* Audio panels list (Settings > Audio): one card per panel */
+.pixtone-panels { display: flex; flex-direction: column; gap: var(--spacing-sm, 0.5rem); }
+.pixtone-panel { border: 1px solid var(--border-color, rgba(255,255,255,.12)); border-radius: 8px; padding: 0.5rem 0.75rem; }
+.pixtone-panel.is-off { opacity: .6; }
+.pixtone-panel-head { display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap; }
+.pixtone-panel-title { font-weight: 600; }
+.pixtone-panel-ver { font-size: .85em; }
+.pixtone-panel-remove { margin-left: auto; }
+.pixtone-panel-dot { width: .6rem; height: .6rem; border-radius: 50%; background: #777; flex: none; }
+.pixtone-panel-dot.online { background: #3c3; }
+.pixtone-panel-dot.offline { background: #d44; }
+.pixtone-panel-opts { display: flex; flex-wrap: wrap; gap: 0.5rem 1.25rem; margin-top: 0.5rem; }
+.pixtone-panel-opt { display: flex; align-items: center; gap: 0.5rem; }
+.pixtone-panel-opt .settings-select { width: auto; }
+.audio-board-form .settings-inline:has(#pixtone-host) { flex-wrap: wrap; }
+#pixtone-host { flex: 1 1 10rem; min-width: 10rem; }

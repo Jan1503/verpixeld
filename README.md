@@ -122,6 +122,16 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-11-29 — Several audio panels, reTerminal, House View
+
+- **Several panels.** Settings → Audio → Panels lists every audio panel (RP2350 boards, the reTerminal, later the P4 board). Each one that is on gets play state, lists, title, cover, clock and the wall picture, and its keys work; the ones marked "Sound" play it from one schedule (one stream, mirrored). Each panel has its own picture width and "Dim with wall". The old single board setting becomes the first panel. A panel that stops answering turns red within 5 s and no longer holds up the others.
+- **Panel brightness.** "Dim with wall" lets a panel's own screen follow the wall brightness and night mode (`VSET` byte 13); without it the panel's own slider rules.
+- **Wall picture in full size.** Panels that report `"jpg":1` (the Linux board) get the wall in its real size as JPEG (`VJPG`) instead of 480-wide RGB565, about 10–15 KB a frame. The feed wakes when a frame is ready and keeps 30 fps (it used to settle near 20, and a panel that was off cut it to 5).
+- **Sound from YouTube** is read 4 s ahead (PixTone): bursts from the network no longer leave gaps in the stream.
+- **Panel lists** carry the default layout and, for big panels, names up to 95 bytes. Titles never carry user names, passwords or tokens from stream addresses.
+- **House View** (CanvasManagement): cameras from Frigate's go2rtc as a band or grid, with its own setup page for joining neighbouring cameras. Extensions can bring setup pages; the host serves them from the extension (`/extensions/<type>/<file>`). docker-compose maps `host.docker.internal` so the container reaches restreams on the NAS.
+- **Quieter log:** the night schedule logs once per switch, health every 60 s, render statistics every 60 s.
+
 ### 2026-11-22 — Media player, internet radio, audio board as a remote
 
 - **Media layer.** Video plays on its own layer `MediaPlayer` (z 200: above the layout, below alerts and toasts), not on Main. Move and resize it in Studio while something plays; verpixeld keeps the place and size (`MediaLayer` in the settings). If a video's canvas disappears (Main deleted or recreated, a layout loaded), the video carries on on the media layer at the same position. A new video on another canvas clears the old frame.

@@ -31,8 +31,13 @@ public static class AudioEndpoints
             if (vap1.IsSelected)
                 foreach (var sink in sinks) sink.IsDefault = false;
             var boards = vap1.Seen.ToList();
-            if (!string.IsNullOrWhiteSpace(vap1.Host) && boards.All(b => b.Host != vap1.Host))
-                boards.Insert(0, new PixTone.AudioAnnouncement { Host = vap1.Host, Name = vap1.Host, Volume = vap1.Volume, Muted = vap1.Muted });
+            foreach (var panel in vap1.Panels.Reverse())
+                if (boards.All(b => b.Host != panel.Host))
+                    boards.Insert(0, new PixTone.AudioAnnouncement
+                    {
+                        Host = panel.Host, Name = string.IsNullOrWhiteSpace(panel.Name) ? panel.Host : panel.Name,
+                        Volume = vap1.Volume, Muted = vap1.Muted
+                    });
             foreach (var board in boards)
             {
                 sinks.Insert(0, new AudioOutputService.AudioSink
@@ -76,8 +81,8 @@ public static class AudioEndpoints
                         : new List<BluetoothAudioService.BluetoothDevice>(),
                     wallPreview = vap1.WallPreview,
                     previewFps = vap1.PreviewFps,
-                    previewWidth = vap1.PreviewWidth,
-                    previewFill = vap1.PreviewFill
+                    previewFill = vap1.PreviewFill,
+                    panels = vap1.Panels
                 };
 
                 return Results.Json(new { success = true, data = status }, _jsonOptions);
@@ -158,16 +163,42 @@ public static class AudioEndpoints
             return Results.Json(new { success = true, on });
         });
 
+        // ---- the audio panels: every enabled one is a remote with cover and wall picture; the ones
+        // marked for sound play it. The output selector above picks one board for the sound.
+        group.MapGet("/pixtone/panels", () => Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions));
+
+        group.MapPost("/pixtone/panels", ([FromQuery] string host) =>
+        {
+            try
+            {
+                vap1.AddPanel(host);
+                return Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions);
+            }
+            catch (ArgumentException ex)
+            {
+                return Results.Json(new { success = false, error = ex.Message }, _jsonOptions);
+            }
+        });
+
+        group.MapPost("/pixtone/panels/{host}", (string host, [FromQuery] bool? enabled, [FromQuery] bool? audio,
+            [FromQuery] int? width, [FromQuery] bool? follow) =>
+        {
+            var ok = vap1.UpdatePanel(host, enabled, audio, width, follow);
+            return ok
+                ? Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions)
+                : Results.Json(new { success = false, error = "unknown panel" }, _jsonOptions);
+        });
+
+        group.MapDelete("/pixtone/panels/{host}", (string host) =>
+        {
+            var ok = vap1.RemovePanel(host);
+            return Results.Json(new { success = ok, data = vap1.Panels }, _jsonOptions);
+        });
+
         group.MapPost("/pixtone/preview-fps", ([FromQuery] int fps) =>
         {
             vap1.SetPreviewFps(fps);
             return Results.Json(new { success = true, fps = vap1.PreviewFps });
-        });
-
-        group.MapPost("/pixtone/preview-width", ([FromQuery] int width) =>
-        {
-            vap1.SetPreviewWidth(width);
-            return Results.Json(new { success = true, width = vap1.PreviewWidth });
         });
 
         group.MapPost("/pixtone/preview-fill", ([FromQuery] bool on) =>

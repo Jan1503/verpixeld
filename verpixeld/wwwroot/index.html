@@ -2761,9 +2761,10 @@
                     <label for="pixtone-host">Address</label>
                     <div class="settings-inline">
                       <input id="pixtone-host" class="settings-input" type="text" inputmode="decimal" placeholder="192.168.10.225" autocomplete="off">
-                      <button class="btn btn-small btn-primary" type="button" data-action="use-pix-tone-host">Use</button>
+                      <button class="btn btn-small btn-primary" type="button" data-action="use-pix-tone-host">Use for sound</button>
+                      <button class="btn btn-small btn-secondary" type="button" data-action="add-pix-tone-panel">Add as panel</button>
                     </div>
-                    <span class="settings-hint">Shown on the display. The page is <code>http://&lt;ip&gt;:5000/</code>.</span>
+                    <span class="settings-hint">Shown on the display. The page is <code>http://&lt;ip&gt;:5000/</code>. "Add as panel": a remote with cover and wall picture, without sound.</span>
                   </div>
                   <div class="settings-row">
                     <label for="pixtone-volume">Volume</label>
@@ -2779,6 +2780,11 @@
                       <span class="toggle-slider"></span>
                     </label>
                   </div>
+                </div>
+                <div class="settings-group">
+                  <h4 class="settings-group-title">Panels</h4>
+                  <div id="pixtone-panels" class="pixtone-panels"></div>
+                  <span class="settings-hint">Every panel that is on shows play state, lists, cover and the wall image, and its keys work. Sound: the panels that play it (several only in different rooms). Width: 160 for the 2.8", 480 for the 3.5". Dim with wall: the panel's screen follows the wall brightness and night mode, scaled by its own slider.</span>
                 </div>
                 <div class="settings-group">
                   <h4 class="settings-group-title">Idle screen</h4>
@@ -2802,21 +2808,12 @@
                     </select>
                   </div>
                   <div class="settings-row">
-                    <label for="pixtone-width">Width</label>
-                    <select id="pixtone-width" class="settings-select" data-change="set-preview-width">
-                      <option value="160">160 · 2.8"</option>
-                      <option value="240">240</option>
-                      <option value="480" selected>480 · 3.5"</option>
-                    </select>
-                    <span class="settings-hint">Use 160 on the 2.8" panel. 240 and 480 are for the 3.5".</span>
-                  </div>
-                  <div class="settings-row">
-                    <label for="pixtone-fill">Ausschnitt</label>
+                    <label for="pixtone-fill">Center crop</label>
                     <label class="toggle-switch">
                       <input id="pixtone-fill" type="checkbox" data-change="set-preview-fill">
                       <span class="toggle-slider"></span>
                     </label>
-                    <span class="settings-hint">Center of the wall, twice as tall. The 3.5" display only.</span>
+                    <span class="settings-hint">Shows the middle of the wall twice as large. 3.5" panel and reTerminal; the 2.8" ignores it.</span>
                   </div>
                 </div>
               </div>

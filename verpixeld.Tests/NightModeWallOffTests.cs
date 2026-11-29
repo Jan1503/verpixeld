@@ -52,3 +52,38 @@ public class NightModeWallOffTests
     public void Repeats_differ_only_in_numbers_share_one_key() =>
         Assert.Equal(LogService.RepeatKey("[CAM] down for 12s"), LogService.RepeatKey("[CAM] down for 345s"));
 }
+
+public class PanelBrightnessPacketTests
+{
+    [Fact]
+    public void Settings_packet_carries_the_panel_share_in_byte_13()
+    {
+        var follow = PixTone.PixToneProtocol.SettingsPacket(PixTone.PanelFlags.None, 40, 0, 0, panelBrightness: 30);
+        var own = PixTone.PixToneProtocol.SettingsPacket(PixTone.PanelFlags.None, 40, 0, 0);
+
+        Assert.Equal(30, follow[13]);
+        Assert.Equal(0xFF, own[13]);
+    }
+}
+
+public class ExtensionWebFileTests
+{
+    [Theory]
+    [InlineData("setup.html", true)]
+    [InlineData("app.min.js", true)]
+    [InlineData("../appsettings.json", false)]
+    [InlineData("..", false)]
+    [InlineData("a/b.html", false)]
+    [InlineData("a\b.html", false)]
+    [InlineData("", false)]
+    public void Only_plain_file_names_are_served(string file, bool ok) =>
+        Assert.Equal(ok, verpixeld.WebApi.ExtensionWebFile.IsSafeName(file));
+
+    [Fact]
+    public void Only_the_Web_folder_of_an_assembly_is_read() =>
+        Assert.Null(verpixeld.WebApi.ExtensionWebFile.Read(typeof(ExtensionWebFileTests).Assembly, "setup.html"));
+
+    [Fact]
+    public void Pages_are_served_as_html() =>
+        Assert.StartsWith("text/html", verpixeld.WebApi.ExtensionWebFile.ContentType("setup.html"));
+}

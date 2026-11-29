@@ -132,6 +132,7 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
     private async Task Run(CancellationToken ct)
     {
         PixToneSender? sender = null;
+        var senderHosts = "";
         var idleSince = DateTime.UtcNow;
         var stereo = new float[Frames * 2];
         var pcm = new byte[Frames * 4];
@@ -169,9 +170,20 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
                     continue;
                 }
 
+                // A panel added to or taken off the sound gets a new sender (one stream, mirrored).
+                var hosts = string.Join(",", _vap1.AudioHosts);
+                if (sender != null && hosts != senderHosts)
+                {
+                    sender.Dispose();
+                    sender = null;
+                }
                 if (sender == null)
-                    _log.LogInformation("extension -> {Host} vol {Volume}", _vap1.Host, _vap1.Volume);
-                sender ??= new PixToneSender(_vap1.Host);
+                {
+                    _log.LogInformation("extension -> {Host} vol {Volume}", hosts, _vap1.Volume);
+                    sender = _vap1.CreateAudioSender();
+                    senderHosts = hosts;
+                    if (sender == null) continue;
+                }
                 Array.Clear(stereo);
                 _voices.Render(stereo, MixSources);
                 WritePcm(stereo, pcm);

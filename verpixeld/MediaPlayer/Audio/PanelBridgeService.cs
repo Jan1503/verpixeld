@@ -81,6 +81,7 @@ public sealed class PanelBridgeService
 
         _board.PlayStateSource = PlayState;
         _board.PanelPackets = Packets;
+        _board.PanelSettings = Settings;
         _board.PanelKeyPressed += OnKey;
         _board.SuppressPreview = AudioOnly;
         _visualizer.ExternalBands = () => _board.LatestBands;
@@ -123,9 +124,20 @@ public sealed class PanelBridgeService
         return new(_media.IsPaused ? PixTone.PlayState.Paused : PixTone.PlayState.Playing, flags, position, duration);
     }
 
-    private IEnumerable<byte[]> Packets()
+    /// <summary>
+    ///     The panel's share of the wall brightness, in percent. A switched-off wall does not black out the
+    ///     panel: it keeps the level the wall would come back at (night target or the last level).
+    /// </summary>
+    private int PanelBrightness(float wall)
     {
-        var packets = new List<byte[]>();
+        if (wall <= 0.005f)
+            wall = _night.GetConfiguration().Enabled ? (float)_night.GetStatus().targetBrightness : _wallBrightness;
+        return Math.Clamp((int)Math.Round(wall * 100), 1, 100);
+    }
+
+    /// <summary>The settings datagram; <paramref name="followsWall" /> adds the panel's share of the wall brightness.</summary>
+    private byte[] Settings(bool followsWall)
+    {
         var flags = PanelFlags.None;
         if (_media.ShuffleMode) flags |= PanelFlags.Shuffle;
         if (_media.RepeatMode) flags |= PanelFlags.Repeat;
@@ -136,8 +148,15 @@ public sealed class PanelBridgeService
         if (_visualizer.IsRunning && _visualizer.UsingExternal) flags |= PanelFlags.Visualizer;
         var alarm = _alarms.PanelAlarm;
         if (alarm is { Enabled: true }) flags |= PanelFlags.Alarm;
-        packets.Add(PixToneProtocol.SettingsPacket(flags, (int)Math.Round(brightness * 100), _sleep.MinutesLeft,
-            _media.AudioSyncOffsetMs, alarm == null ? -1 : alarm.Hour * 60 + alarm.Minute, alarm?.Days ?? 0));
+        return PixToneProtocol.SettingsPacket(flags, (int)Math.Round(brightness * 100), _sleep.MinutesLeft,
+            _media.AudioSyncOffsetMs, alarm == null ? -1 : alarm.Hour * 60 + alarm.Minute, alarm?.Days ?? 0,
+            followsWall ? PanelBrightness(brightness) : -1);
+    }
+
+    /// <summary>The favorites, radio and layout lists, when they changed and every 5 s.</summary>
+    private IEnumerable<byte[]> Packets()
+    {
+        var packets = new List<byte[]>();
 
         var now = DateTime.UtcNow;
         bool resend;
@@ -167,14 +186,20 @@ public sealed class PanelBridgeService
         {
             layouts = new List<string>();
         }
-        AddList(packets, 2, layouts, layouts, _activeLayout == null ? -1 : layouts.IndexOf(_activeLayout), resend);
+        string? defaultLayout = null;
+        try { defaultLayout = _layoutStorage.GetDefaultLayout()?.Name; }
+        catch { /* none */ }
+        AddList(packets, 2, layouts, layouts, _activeLayout == null ? -1 : layouts.IndexOf(_activeLayout), resend,
+            defaultLayout == null ? -1 : layouts.IndexOf(defaultLayout));
         return packets;
     }
 
-    private void AddList(List<byte[]> packets, int slot, List<string> ids, List<string> names, int active, bool resend)
+    private void AddList(List<byte[]> packets, int slot, List<string> ids, List<string> names, int active, bool resend,
+        int defaultIndex = -1)
     {
         var list = _lists[slot];
-        var signature = string.Join("\u0001", ids) + "\u0002" + string.Join("\u0001", names) + "\u0002" + active;
+        var signature = string.Join("\u0001", ids) + "\u0002" + string.Join("\u0001", names) + "\u0002" + active +
+                        "\u0002" + defaultIndex;
         bool changed;
         byte gen;
         lock (_gate)
@@ -195,7 +220,9 @@ public sealed class PanelBridgeService
             }
             gen = list.Generation;
         }
-        if (changed || resend) packets.AddRange(PixToneProtocol.ListPackets(list.Id, gen, names, active));
+        if (changed || resend) packets.AddRange(PixToneProtocol.ListPackets(list.Id, gen, names, active, defaultIndex));
+        // Long names for panels with room for them (reTerminal, P4); the RP2350 boards drop this packet.
+        if (changed || resend) packets.AddRange(PixToneProtocol.LongListPackets(list.Id, gen, names, active, defaultIndex));
     }
 
     private string? IdFor(PanelList id, byte generation, int index)

@@ -267,9 +267,113 @@ async function usePixToneHost() {
   await setAudioOutput('pixtone:' + ip);
 }
 
+async function addPixTonePanel() {
+  const ip = (document.getElementById('pixtone-host')?.value || '').trim();
+  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
+    window.toast.error('Audio', 'Enter an IPv4 address');
+    return;
+  }
+  try {
+    const result = await api.post('/api/audio/pixtone/panels?host=' + encodeURIComponent(ip));
+    if (!result.success) throw new Error(result.error || 'Could not add the panel');
+    audioSystemStatus.panels = result.data;
+    renderPanels(true);
+  } catch (error) {
+    notifyError('Audio', error);
+  }
+}
+
+/** One row per audio panel: on/off, sound, picture width, dim with the wall, remove. */
+function renderPanels(force = false) {
+  const host = document.getElementById('pixtone-panels');
+  if (!host) return;
+  // Do not pull an open select out from under the user.
+  if (!force && host.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+  const panels = audioSystemStatus.panels || [];
+  if (!panels.length) {
+    host.innerHTML = '<p class="text-muted">No panel yet. Scan, or type an address above.</p>';
+    return;
+  }
+  const toggle = (action, p, on, label) => `
+      <label class="pixtone-panel-opt">
+        <span>${label}</span>
+        <span class="toggle-switch">
+          <input type="checkbox" data-change="${action}" data-host="${escapeHtml(p.host)}" ${on ? 'checked' : ''}>
+          <span class="toggle-slider"></span>
+        </span>
+      </label>`;
+  host.innerHTML = panels.map(p => {
+    const title = p.name && p.name !== p.host
+      ? `${escapeHtml(p.name)} <span class="text-muted">${escapeHtml(p.host)}</span>`
+      : escapeHtml(p.host);
+    const state = !p.enabled ? 'off' : p.online ? 'online' : 'offline';
+    const width = [160, 240, 480].map(w =>
+      `<option value="${w}" ${p.previewWidth === w ? 'selected' : ''}>${w}${w === 160 ? ' · 2.8"' : w === 480 ? ' · 3.5"' : ''}</option>`).join('');
+    return `
+    <div class="pixtone-panel ${p.enabled ? '' : 'is-off'}">
+      <div class="pixtone-panel-head">
+        <span class="pixtone-panel-dot ${state}" title="${state}"></span>
+        <span class="pixtone-panel-title">${title}</span>
+        ${p.version ? `<span class="text-muted pixtone-panel-ver">${escapeHtml(p.version)}</span>` : ''}
+        ${p.primary ? '<span class="audio-output-active-badge">Main sound</span>' : ''}
+        <button class="btn btn-small btn-secondary pixtone-panel-remove" data-action="remove-pix-tone-panel" data-host="${escapeHtml(p.host)}" title="Remove">✕</button>
+      </div>
+      <div class="pixtone-panel-opts">
+        ${toggle('panel-enabled', p, p.enabled, 'On')}
+        ${toggle('panel-audio', p, p.audio, 'Sound')}
+        <label class="pixtone-panel-opt">
+          <span>Width</span>
+          <select class="settings-select" data-change="panel-width" data-host="${escapeHtml(p.host)}">${width}</select>
+        </label>
+        ${toggle('panel-follow', p, p.followsWall, 'Dim with wall')}
+      </div>
+    </div>`;
+  }).join('');
+}
+
+async function updatePanel(host, query) {
+  try {
+    const result = await api.post(`/api/audio/pixtone/panels/${encodeURIComponent(host)}?${query}`);
+    if (!result.success) throw new Error(result.error || 'Could not change the panel');
+    audioSystemStatus.panels = result.data;
+    renderPanels(true);
+    // The output list marks the board that plays the sound.
+    await refreshAudioStatusSilent();
+  } catch (error) {
+    notifyError('Audio', error);
+  }
+}
+
+async function removePanel(host) {
+  if (!await showConfirm({ title: 'Remove Panel', message: `Remove the panel ${host}? It stops getting cover, lists and sound.`, confirmText: 'Remove', cancelText: 'Cancel', type: 'danger' })) return;
+  try {
+    const result = await api.del(`/api/audio/pixtone/panels/${encodeURIComponent(host)}`);
+    audioSystemStatus.panels = result.data;
+    renderPanels(true);
+    await refreshAudioStatusSilent();
+  } catch (error) {
+    notifyError('Audio', error);
+  }
+}
+
+// Online dots: a panel that loses its cable or power must turn red without a page reload. While the
+// panel list is on screen it is fetched again every 5 s.
+setInterval(async () => {
+  const host = document.getElementById('pixtone-panels');
+  if (document.hidden || !host || !host.offsetParent) return;
+  try {
+    const result = await api.get('/api/audio/pixtone/panels');
+    if (result.success) {
+      audioSystemStatus.panels = result.data;
+      renderPanels();
+    }
+  } catch { /* next time */ }
+}, 5000);
+
 let boardVolumeTimer = null;
 
 function syncBoardVolume(sink) {
+  renderPanels();
   const board = sink?.name?.startsWith('pixtone:') ? sink
     : audioSystemStatus.availableSinks?.find(s => s.name?.startsWith('pixtone:') && s.isDefault)
       || audioSystemStatus.availableSinks?.find(s => s.name?.startsWith('pixtone:'));
@@ -285,9 +389,6 @@ function syncBoardVolume(sink) {
   const fps = document.getElementById('pixtone-fps');
   if (fps && document.activeElement !== fps && audioSystemStatus.previewFps)
     fps.value = String(audioSystemStatus.previewFps);
-  const width = document.getElementById('pixtone-width');
-  if (width && document.activeElement !== width && audioSystemStatus.previewWidth)
-    width.value = String(audioSystemStatus.previewWidth);
   const fill = document.getElementById('pixtone-fill');
   if (fill && document.activeElement !== fill) fill.checked = !!audioSystemStatus.previewFill;
 }
@@ -330,14 +431,6 @@ async function setPreviewFps(fps) {
 async function setPreviewFill(on) {
   try {
     await api.post('/api/audio/pixtone/preview-fill?on=' + (on ? 'true' : 'false'));
-  } catch (error) {
-    notifyError('Audio', error);
-  }
-}
-
-async function setPreviewWidth(width) {
-  try {
-    await api.post('/api/audio/pixtone/preview-width?width=' + encodeURIComponent(width));
   } catch (error) {
     notifyError('Audio', error);
   }
@@ -794,6 +887,8 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'scan-pix-tone': () => scanPixTone(),
     'refresh-audio-status': () => refreshAudioStatus(),
     'use-pix-tone-host': () => usePixToneHost(),
+    'add-pix-tone-panel': () => addPixTonePanel(),
+    'remove-pix-tone-panel': el => removePanel(el.dataset.host),
     'scan-bluetooth-devices': () => scanBluetoothDevices()
   },
   input: {
@@ -802,8 +897,11 @@ onReady(() => wire(document.getElementById('tab-settings'), {
   change: {
     'toggle-board-mute': () => toggleBoardMute(),
     'set-wall-preview': (el, event) => setWallPreview(el.checked),
+    'panel-enabled': el => updatePanel(el.dataset.host, 'enabled=' + el.checked),
+    'panel-audio': el => updatePanel(el.dataset.host, 'audio=' + el.checked),
+    'panel-width': el => updatePanel(el.dataset.host, 'width=' + encodeURIComponent(el.value)),
+    'panel-follow': el => updatePanel(el.dataset.host, 'follow=' + el.checked),
     'set-preview-fps': (el, event) => setPreviewFps(el.value),
-    'set-preview-width': (el, event) => setPreviewWidth(el.value),
     'set-preview-fill': (el, event) => setPreviewFill(el.checked)
   }
 }));

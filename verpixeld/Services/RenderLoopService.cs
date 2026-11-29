@@ -35,6 +35,20 @@ public class RenderLoopService : IRenderService, IDisposable
 
         // Subscribe to canvas manager render events
         _canvasManager.RenderCompleted += OnRenderCompleted;
+        // The audio panel's wall picture is taken before the wall brightness: the panel has its own.
+        if (_board != null) _canvasManager.CompositeReady += OnCompositeReady;
+    }
+
+    private void OnCompositeReady(object? sender, SKBitmap bitmap)
+    {
+        try
+        {
+            _board?.NoteFrame(bitmap);
+        }
+        catch (Exception ex)
+        {
+            _log.LogDebug("Panel preview: {Message}", ex.Message);
+        }
     }
 
     private readonly MediaPlayer.Audio.PixToneOutputService? _board;
@@ -114,9 +128,8 @@ public class RenderLoopService : IRenderService, IDisposable
 
             MaybeSyncNetworkColorDepth();
 
-            // Render to matrix hardware. The preview sample, if enabled, runs after this returns.
+            // Render to matrix hardware. The audio panel's preview was sampled before the brightness.
             _matrixRenderer.RenderFrame(bitmap);
-            _board?.NoteFrame(bitmap);
 
             var renderTime = DateTime.UtcNow - startTime;
 
@@ -125,10 +138,11 @@ public class RenderLoopService : IRenderService, IDisposable
             TotalFrames++;
             var now = DateTime.UtcNow;
 
-            // Report FPS every 30 seconds
-            if ((now - _lastFpsReport).TotalSeconds >= 30)
+            // Report FPS every 60 seconds
+            var elapsed = (now - _lastFpsReport).TotalSeconds;
+            if (elapsed >= 60)
             {
-                CurrentFps = _frameCount / 30.0;
+                CurrentFps = _frameCount / elapsed;
                 var memory = GC.GetTotalMemory(false) / 1024 / 1024;
 
                 _log.LogInformation("FPS: {CurrentFps:F1} | Memory: {Memory}MB | Total Frames: {TotalFrames}", CurrentFps, memory, TotalFrames);
@@ -184,6 +198,7 @@ public class RenderLoopService : IRenderService, IDisposable
         if (disposing)
         {
             _canvasManager.RenderCompleted -= OnRenderCompleted;
+            _canvasManager.CompositeReady -= OnCompositeReady;
             _matrixRenderer.Shutdown();
         }
 
