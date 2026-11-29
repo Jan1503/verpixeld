@@ -18,7 +18,7 @@ public class HealthMonitoringService : IDisposable
     public HealthMonitoringService(TimeSpan? interval = null, long memoryWarningThresholdMb = 50, ILogger<HealthMonitoringService>? log = null)
     {
         _log = log ?? Microsoft.Extensions.Logging.Abstractions.NullLogger<HealthMonitoringService>.Instance;
-        _interval = interval ?? TimeSpan.FromSeconds(10);
+        _interval = interval ?? TimeSpan.FromSeconds(60);
         _memoryWarningThresholdMb = memoryWarningThresholdMb;
     }
 

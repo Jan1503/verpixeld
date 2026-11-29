@@ -26,8 +26,11 @@ services:
         max-file: "3"
     ports:
       - "5000:5000"
-    # Bridge DNS has no mDNS. homeassistant.local will not resolve.
-    # extra_hosts:
+    # host.docker.internal = the NAS itself, e.g. Frigate's go2rtc restreams for the House View
+    # extension (rtsp://host.docker.internal:8554/<camera>_sub). 127.0.0.1 would be this container.
+    # Bridge DNS has no mDNS, so homeassistant.local will not resolve; add it here if needed.
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
     #   - "homeassistant.local:192.168.1.20"
     environment:
       ASPNETCORE_ENVIRONMENT: Docker

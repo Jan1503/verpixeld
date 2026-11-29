@@ -20,6 +20,9 @@ public class NightModeManager : INightModeManager
     private Timer? _checkTimer;
     private NightModeConfiguration _config;
     private bool _isTransitioning;
+
+    // The mode last switched to, so the log says DAY/NIGHT once per switch and not on every correction.
+    private string? _loggedMode;
     private volatile bool _wallOff;
 
     public bool WallOff
@@ -48,20 +51,15 @@ public class NightModeManager : INightModeManager
         _configPath = configDirectory != null ? Path.Combine(configDirectory, "nightmode.json") : AppPaths.NightModeConfig;
         _config = LoadConfiguration();
 
-        _log.LogInformation("Initialized. Enabled: {Enabled}", _config.Enabled);
         if (_config.Enabled)
-        {
-            _log.LogInformation("Schedule: {StartTime} - {EndTime}", _config.StartTime, _config.EndTime);
-            _log.LogInformation("Day brightness: {DayBrightness:F2}, Night brightness: {NightBrightness:F2}", _config.DayBrightness, _config.NightBrightness);
-            _log.LogInformation("Transition duration: {TransitionMinutes} minutes", _config.TransitionMinutes);
-            _log.LogInformation("Active days: {Value}", (_config.ActiveDays.Count == 0 ? "All days" : string.Join(", ", _config.ActiveDays)));
-        }
+            _log.LogInformation("Night mode {StartTime}-{EndTime}, day {DayBrightness:F2}, night {NightBrightness:F2}, transition {TransitionMinutes} min, days: {Days}",
+                _config.StartTime, _config.EndTime, _config.DayBrightness, _config.NightBrightness, _config.TransitionMinutes,
+                _config.ActiveDays.Count == 0 ? "all" : string.Join(", ", _config.ActiveDays));
+        else
+            _log.LogInformation("Night mode off");
 
-        // Start the monitoring timer with a 5-second delay to ensure CanvasManager is ready
-        // Then check every minute
+        // First check after 5 s (the CanvasManager is ready by then), then every minute.
         _checkTimer = new Timer(CheckAndApplyBrightness, null, TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
-
-        _log.LogInformation("Timer started - first check in 5 seconds, then every minute");
     }
 
     public void Dispose()
@@ -246,21 +244,24 @@ public class NightModeManager : INightModeManager
             // Check if we need to adjust brightness
             if (Math.Abs(currentBrightness - targetBrightness) > 0.01)
             {
-                _log.LogInformation("{Mode} mode active. Adjusting brightness: {CurrentBrightness:F2} ? {TargetBrightness:F2}", mode, currentBrightness, targetBrightness);
-
-                if (_config.TransitionMinutes > 0)
+                // One line when the schedule really switches; corrections in between only at Debug.
+                if (mode != _loggedMode)
                 {
-                    _log.LogInformation("Starting {TransitionMinutes}-minute transition", _config.TransitionMinutes);
-                    // Start gradual transition
-                    _ = TransitionBrightnessAsync(currentBrightness, targetBrightness, _config.TransitionMinutes);
+                    _loggedMode = mode;
+                    _log.LogInformation("{Mode} mode: brightness {CurrentBrightness:F2} -> {TargetBrightness:F2}{Over}", mode,
+                        currentBrightness, targetBrightness,
+                        _config.TransitionMinutes > 0 ? $" over {_config.TransitionMinutes} min" : "");
                 }
                 else
                 {
-                    // Immediate change
-                    _log.LogInformation("Applying immediate brightness change");
-                    _canvasManager.Brightness = (float)targetBrightness;
-                    _log.LogInformation("Brightness set to {TargetBrightness:F2}", targetBrightness);
+                    _log.LogDebug("{Mode} mode: adjusting brightness {CurrentBrightness:F2} -> {TargetBrightness:F2}", mode,
+                        currentBrightness, targetBrightness);
                 }
+
+                if (_config.TransitionMinutes > 0)
+                    _ = TransitionBrightnessAsync(currentBrightness, targetBrightness, _config.TransitionMinutes);
+                else
+                    _canvasManager.Brightness = (float)targetBrightness;
             }
             else
             {
@@ -282,7 +283,7 @@ public class NightModeManager : INightModeManager
             var stepDelay = TimeSpan.FromSeconds(10);
             var stepSize = (to - from) / steps;
 
-            _log.LogInformation("Starting transition: {From:F2} ? {To:F2} over {DurationMinutes} minutes ({Steps} steps)", from, to, durationMinutes, steps);
+            _log.LogDebug("Starting transition: {From:F2} -> {To:F2} over {DurationMinutes} minutes ({Steps} steps)", from, to, durationMinutes, steps);
 
             for (var i = 1; i <= steps; i++)
             {
@@ -295,12 +296,12 @@ public class NightModeManager : INightModeManager
                 _canvasManager.Brightness = (float)newBrightness;
 
                 if (i % 6 == 0 || i == steps) // Log every minute and at the end
-                    _log.LogInformation("Transition progress: {NewBrightness:F2} ({I}/{Steps})", newBrightness, i, steps);
+                    _log.LogDebug("Transition progress: {NewBrightness:F2} ({I}/{Steps})", newBrightness, i, steps);
 
                 await Task.Delay(stepDelay);
             }
 
-            _log.LogInformation("Transition complete: {To:F2}", to);
+            _log.LogDebug("Transition complete: {To:F2}", to);
         }
         catch (Exception ex)
         {
