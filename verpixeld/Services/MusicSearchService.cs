@@ -112,7 +112,17 @@ public class MusicSearchService
         {
             _log.LogWarning("Search failed, trying again: {Message}", ex.Message);
             await Task.Delay(400);
+        }
+        try
+        {
             return await SearchOnceAsync(query, maxResults, preferVideo);
+        }
+        catch (Exception ex)
+        {
+            // The same answer fails the same way when one entry cannot be read ("Required token is null"):
+            // the other category comes from another list.
+            _log.LogWarning("Search failed again ({Message}); trying {Other}", ex.Message, preferVideo ? "songs" : "videos");
+            return await SearchOnceAsync(query, maxResults, !preferVideo);
         }
     }
 
