@@ -104,6 +104,19 @@ public class MediaPlayerService : IDisposable
 
     public bool IsAudioPlayback { get; private set; }
 
+    /// <summary>
+    ///     The panel title for the next YouTube start ("Artist - Title" from the music search, which knows the
+    ///     artist); taken once. Without it the panels get the video's title.
+    /// </summary>
+    public string? NextBoardTitle { get; set; }
+
+    private string TakeBoardTitle(string? fallback)
+    {
+        var t = NextBoardTitle;
+        NextBoardTitle = null;
+        return string.IsNullOrWhiteSpace(t) ? fallback ?? "" : t;
+    }
+
     public bool HasAudioPlaylist => _audioPlaylist.Count > 0;
 
     // Playlist properties
@@ -489,7 +502,7 @@ public class MediaPlayerService : IDisposable
             _isRunning = true;
 
             _log.LogInformation("[YOUTUBE] Playing audio-only: {Title}", audioInfo.Title);
-            _videoPlayer.SetBoardTitle(audioInfo.Title);
+            _videoPlayer.SetBoardTitle(TakeBoardTitle(audioInfo.Title));
             await _videoPlayer.PlayAudioOnlyAsync(audioInfo.AudioUrl!, loop);
             _videoPlayer.SetBoardCover(audioInfo.Thumbnail);
 
@@ -546,7 +559,7 @@ public class MediaPlayerService : IDisposable
         _log.LogInformation("[YOUTUBE] Format: {Width}x{Height} ({Value})", playbackInfo.Width, playbackInfo.Height, (playbackInfo.IsAdaptive ? "adaptive" : "combined"));
 
         _isRunning = true;
-        _videoPlayer.SetBoardTitle(playbackInfo.Title);
+        _videoPlayer.SetBoardTitle(TakeBoardTitle(playbackInfo.Title));
 
         _log.LogInformation("Using canvas: {Name} ({Width}x{Height}) (hidden until first frame)", _mediaCanvas.Name, _mediaCanvas.Width, _mediaCanvas.Height);
 

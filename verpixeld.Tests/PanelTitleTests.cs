@@ -31,6 +31,35 @@ public class PanelTitleTests
         Assert.False(rp2350.Jpeg);
     }
 
+    [Theory]
+    [InlineData("Ferry Corsten", "Continuous Mix, Vol. 1", "Ferry Corsten - Continuous Mix, Vol. 1")]
+    [InlineData("Ferry Corsten - Topic", "Out of the Blue", "Ferry Corsten - Out of the Blue")]
+    [InlineData("Tiësto", "Tiësto - Live at the Great Pyramids", "Tiësto - Live at the Great Pyramids")]
+    [InlineData("Armin van Buuren", "A State of Trance 1200 (Armin van Buuren)", "A State of Trance 1200 (Armin van Buuren)")]
+    [InlineData("", "Song", "Song")]
+    public void Artist_goes_in_front_once(string artist, string title, string expected) =>
+        Assert.Equal(expected, PanelTitle.WithArtist(artist, title));
+
+    [Fact]
+    public void Status_screen_tells_a_speaker_from_a_panel()
+    {
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.7","board":"esp32-speaker","screen":1}""", "10.0.0.7", "http",
+            out var speaker));
+        Assert.Equal(1, speaker.Screen);
+        Assert.False(speaker.Redundant);
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.8","screen":1,"dup":1}""", "10.0.0.8", "http", out var wifi));
+        Assert.True(wifi.Redundant);
+        Assert.Equal(45, wifi.RedundantDelayMs);
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.9","dup":1,"dupms":90}""", "10.0.0.9", "http", out var later));
+        Assert.Equal(90, later.RedundantDelayMs);
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.5","pic":7780,"jpg":1}""", "10.0.0.5", "http", out var panel));
+        Assert.Equal(2, panel.Screen);
+    }
+
     [Fact]
     public void Jpeg_chunks_carry_size_and_fit_a_datagram()
     {

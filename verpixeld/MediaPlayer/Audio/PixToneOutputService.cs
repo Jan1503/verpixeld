@@ -75,6 +75,20 @@ public sealed class PixToneOutputService
 
         /// <summary>The board takes JPEG wall pictures ("jpg":1 in /status).</summary>
         public bool Jpeg;
+
+        /// <summary>
+        ///     "screen" in /status: 2 a full panel, 1 a small text screen, 0 none (a speaker). Only full panels get
+        ///     pictures, covers and lists; the others would only lose air time over Wi-Fi.
+        /// </summary>
+        public int Screen = 2;
+
+        public bool FullScreen => Screen >= 2;
+
+        /// <summary>The board wants each audio packet twice ("dup":1 in /status, Wi-Fi boards).</summary>
+        public bool Redundant;
+
+        /// <summary>How much later the copy goes ("dupms"); set on the board's web page.</summary>
+        public int RedundantDelayMs = PixToneSender.RedundancyDefaultMs;
         public string Name = "";
         public string Version = "";
         public (int Volume, bool Muted)? Reported;
@@ -191,6 +205,10 @@ public sealed class PixToneOutputService
         if (hosts.Count == 0) return null;
         var sender = new PixToneSender(hosts[0]);
         foreach (var other in hosts.Skip(1)) sender.AddMirror(other);
+        // Boards on Wi-Fi that asked for it get each packet a second time, a little later.
+        foreach (var host in hosts)
+            if (_links.FirstOrDefault(l => l.Host == host) is { Redundant: true } link)
+                sender.SetRedundant(host, link.RedundantDelayMs);
         return sender;
     }
 
@@ -472,6 +490,9 @@ public sealed class PixToneOutputService
         link.Name = board.Name;
         link.Version = board.Version;
         link.Jpeg = board.Jpeg;
+        link.Screen = board.Screen;
+        link.Redundant = board.Redundant;
+        link.RedundantDelayMs = board.RedundantDelayMs;
         link.WantPicPort = board.PicturePort > 0 ? board.PicturePort : PixToneProtocol.Port;
         if (restarted || wasAway)
         {
@@ -667,7 +688,7 @@ public sealed class PixToneOutputService
             if (!_links.Contains(link) || !link.Panel.Enabled) return;
             if (_shownTitle != null) SendTitle(link.Host, _shownTitle);
             var cover = _shownCover;
-            if (cover != null) SendCover(link.Host, cover);
+            if (cover != null && link.FullScreen) SendCover(link.Host, cover);
             if (link.Panel.Audio) PushVolume(link.Host);
             KickPanel();
         }
@@ -694,10 +715,10 @@ public sealed class PixToneOutputService
         var src = bitmap.GetPixels();
         if (src == IntPtr.Zero || bitmap.Width < 2 || bitmap.Height < 2) return;
         _lastNote = now;
-        foreach (var width in links.Where(l => l.Panel is { Enabled: true } && !l.Jpeg)
+        foreach (var width in links.Where(l => l.Panel is { Enabled: true } && l.FullScreen && !l.Jpeg)
                      .Select(l => l.Panel.PreviewWidth).Distinct())
             Downscale(bitmap, src, width);
-        if (links.Any(l => l.Panel.Enabled && l.Jpeg)) CaptureForJpeg(bitmap, src);
+        if (links.Any(l => l.Panel.Enabled && l.FullScreen && l.Jpeg)) CaptureForJpeg(bitmap, src);
         if (_frameReady.CurrentCount == 0)
         {
             try { _frameReady.Release(); }
@@ -908,7 +929,7 @@ public sealed class PixToneOutputService
                         var settings = link.Panel.FollowsWall ? follow : own;
                         SendSafe(link, playPacket);
                         if (settings != null) SendSafe(link, settings);
-                        SendSafe(link, extra.ToArray());
+                        if (link.FullScreen) SendSafe(link, extra.ToArray());
                     }
                 }
 
@@ -916,7 +937,7 @@ public sealed class PixToneOutputService
                 // failed send there used to drop every panel's sockets and pause the feed). Each panel's
                 // trouble stays its own.
                 if (WallPreview && !Suppressed())
-                    foreach (var link in links.Where(l => l.Online))
+                    foreach (var link in links.Where(l => l.Online && l.FullScreen))
                     {
                         try
                         {
@@ -1124,7 +1145,7 @@ public sealed class PixToneOutputService
                 var rgb = ToCoverRgb565(encoded);
                 if (gen != _coverGen || rgb == null) return;
                 _shownCover = rgb;
-                foreach (var link in _links.Where(l => l.Panel.Enabled)) SendCover(link.Host, rgb);
+                foreach (var link in _links.Where(l => l.Panel.Enabled && l.FullScreen)) SendCover(link.Host, rgb);
             }
             catch (Exception ex)
             {
@@ -1210,7 +1231,7 @@ public sealed class PixToneOutputService
 
     private void SendCoverClear()
     {
-        foreach (var link in _links.Where(l => l.Panel.Enabled))
+        foreach (var link in _links.Where(l => l.Panel.Enabled && l.FullScreen))
         {
             try
             {

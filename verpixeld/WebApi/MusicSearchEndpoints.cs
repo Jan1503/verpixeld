@@ -88,6 +88,8 @@ public static class MusicSearchEndpoints
 
                 // Play via media player (yt-dlp handles YouTube Music URLs)
                 // audioOnly = true means no video on display, just audio playback
+                // The panels show the artist under the title: send "Artist - Title".
+                mediaService.NextBoardTitle = verpixeld.MediaPlayer.Audio.PanelTitle.WithArtist(artist, title);
                 var playSuccess = await mediaService.PlayYouTubeVideoAsync(url, false, request.AudioOnly);
 
                 if (!playSuccess)

@@ -15,6 +15,22 @@ public static partial class PanelTitle
     [GeneratedRegex(@"(?<=//)[^/@\s]+@")]
     private static partial Regex UserInfo();
 
+    /// <summary>
+    ///     "Artist - Title" for the panels, which split it into two lines. Nothing is added when the artist is
+    ///     unknown or the title already names it (video titles are often "Artist - Song" already).
+    ///     YouTube's auto channels end in " - Topic"; that part is no artist.
+    /// </summary>
+    public static string WithArtist(string? artist, string? title)
+    {
+        var t = (title ?? "").Trim();
+        var a = (artist ?? "").Trim();
+        if (a.EndsWith(" - Topic", StringComparison.OrdinalIgnoreCase)) a = a[..^8].Trim();
+        if (a.Length == 0) return t;
+        if (t.Length == 0) return a;
+        if (t.Contains(" - ") || t.Contains(a, StringComparison.OrdinalIgnoreCase)) return t;
+        return $"{a} - {t}";
+    }
+
     public static string? Clean(string? title)
     {
         if (string.IsNullOrEmpty(title)) return title;

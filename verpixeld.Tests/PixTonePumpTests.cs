@@ -44,6 +44,29 @@ public class PixTonePumpTests
     }
 
     [Fact]
+    public async Task A_redundant_board_gets_each_packet_again_three_later_without_flags()
+    {
+        using var rx = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
+        var port = ((IPEndPoint)rx.Client.LocalEndPoint!).Port;
+        using var sender = new PixToneSender("127.0.0.1", port);
+        sender.SetRedundant("127.0.0.1", 23, port);   // 23 ms: three packets
+        var pcm = new byte[PixToneProtocol.PcmBytes];
+        for (var i = 0; i < 6; i++) sender.Submit(pcm);
+
+        var got = new List<(uint Seq, ushort Flags)>();
+        using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(2));
+        while (got.Count < 9)
+        {
+            var r = await rx.ReceiveAsync(cts.Token);
+            got.Add((BitConverter.ToUInt32(r.Buffer, 4), BitConverter.ToUInt16(r.Buffer, 12)));
+        }
+        // 0 1 2 3 0' 4 1' 5 2': each copy right after the packet three later, the first copy without its flag.
+        Assert.Equal(new uint[] { 0, 1, 2, 3, 0, 4, 1, 5, 2 }, got.Select(g => g.Seq).ToArray());
+        Assert.Equal(PixToneProtocol.FlagDiscontinuity, got[0].Flags);
+        Assert.Equal(0, got[4].Flags);
+    }
+
+    [Fact]
     public async Task A_stalling_source_does_not_stall_the_stream()
     {
         using var rx = new UdpClient(new IPEndPoint(IPAddress.Loopback, 0));
