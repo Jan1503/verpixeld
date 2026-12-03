@@ -78,7 +78,7 @@ public sealed class PixToneOutputService
 
         /// <summary>
         ///     "screen" in /status: 2 a full panel, 1 a small text screen, 0 none (a speaker). Only full panels get
-        ///     pictures, covers and lists; the others would only lose air time over Wi-Fi.
+        ///     pictures and covers (they would only cost air time over Wi-Fi); lists also go to small screens.
         /// </summary>
         public int Screen = 2;
 
@@ -473,6 +473,7 @@ public sealed class PixToneOutputService
                 for (var i = 0; i < links.Length; i++)
                     if (boards[i] != null)
                         NoteStatus(links[i], boards[i]!);
+                await FollowPanels(links, boards).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -481,8 +482,75 @@ public sealed class PixToneOutputService
         }
     }
 
+    private DateTime _nextSearch = DateTime.MinValue;
+
+    /// <summary>
+    ///     Panels that changed their address: a board that answers on the old one but reports another (the
+    ///     reTerminal back on LAN while its Wi-Fi is still up) moves to the reported one if it answers there with
+    ///     the same name; a panel gone for 15 s is looked for by its name in the subnet, once a minute.
+    /// </summary>
+    private async Task FollowPanels(PanelLink[] links, AudioAnnouncement?[] boards)
+    {
+        for (var i = 0; i < links.Length; i++)
+        {
+            var b = boards[i];
+            if (b == null || string.IsNullOrEmpty(b.Name) || b.Host == links[i].Host) continue;
+            if (!IsUsable(b.Host) || _links.Any(l => l.Host == b.Host)) continue;
+            var there = await AudioDiscovery.QueryStatusAsync(b.Host).ConfigureAwait(false);
+            if (there != null && SameName(there.Name, b.Name))
+                MovePanel(links[i], b.Host, "it reports that address");
+        }
+
+        var lost = links.Where(l => !string.IsNullOrEmpty(l.Panel.Name) &&
+                                    DateTime.UtcNow - l.LastSeen > TimeSpan.FromSeconds(15)).ToList();
+        if (lost.Count == 0 || DateTime.UtcNow < _nextSearch) return;
+        _nextSearch = DateTime.UtcNow.AddMinutes(1);
+        var found = await AudioDiscovery.ScanAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
+        foreach (var link in lost)
+        {
+            var match = found.FirstOrDefault(f => SameName(f.Name, link.Panel.Name) && f.Host != link.Host &&
+                                                  IsUsable(f.Host) && _links.All(l => l.Host != f.Host));
+            if (match != null) MovePanel(link, match.Host, "found by its name");
+        }
+    }
+
+    private static bool SameName(string a, string b) =>
+        !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>A LAN address a panel can be reached on (no loopback, no Docker bridge).</summary>
+    internal static bool IsUsable(string host) =>
+        System.Net.IPAddress.TryParse(host, out var ip) &&
+        ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
+        !System.Net.IPAddress.IsLoopback(ip) && !host.StartsWith("172.17.", StringComparison.Ordinal);
+
+    private void MovePanel(PanelLink link, string newHost, string why)
+    {
+        var oldHost = link.Host;
+        Mutate(list =>
+        {
+            var i = list.IndexOf(link);
+            if (i < 0 || list.Any(l => l.Host == newHost)) return false;
+            var panel = link.Panel.Copy();
+            panel.Host = newHost;
+            link.Close();
+            list[i] = new PanelLink(panel) { Name = link.Name, Version = link.Version };
+            return true;
+        });
+        // The sound that plays keeps its sender until the next track; everything else goes to the new address
+        // from now on.
+        _log.LogInformation("Panel {Name} moved from {Old} to {New} ({Why})", link.Panel.Name, oldHost, newHost, why);
+    }
+
     private void NoteStatus(PanelLink link, AudioAnnouncement board)
     {
+        if (!string.IsNullOrWhiteSpace(board.Name) && board.Name != link.Panel.Name)
+        {
+            // Remember the name (the settings part is replaced, never changed in place).
+            var panel = link.Panel.Copy();
+            panel.Name = board.Name;
+            link.Panel = panel;
+            Save();
+        }
         var wasAway = link.LastSeen != DateTime.MinValue && DateTime.UtcNow - link.LastSeen > TimeSpan.FromSeconds(5);
         var restarted = link.LastUptime >= 0 && board.Uptime + 3 < link.LastUptime;
         link.LastUptime = board.Uptime;
@@ -929,7 +997,8 @@ public sealed class PixToneOutputService
                         var settings = link.Panel.FollowsWall ? follow : own;
                         SendSafe(link, playPacket);
                         if (settings != null) SendSafe(link, settings);
-                        if (link.FullScreen) SendSafe(link, extra.ToArray());
+                        // Lists and the web address: small, and the speaker's menu shows the lists too.
+                        if (link.Screen >= 1) SendSafe(link, extra.ToArray());
                     }
                 }
 

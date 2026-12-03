@@ -40,6 +40,15 @@ public class PanelTitleTests
     public void Artist_goes_in_front_once(string artist, string title, string expected) =>
         Assert.Equal(expected, PanelTitle.WithArtist(artist, title));
 
+    [Theory]
+    [InlineData("192.168.10.69", true)]
+    [InlineData("192.168.30.6", true)]
+    [InlineData("127.0.0.1", false)]
+    [InlineData("172.17.0.1", false)]
+    [InlineData("reterminal", false)]
+    public void A_panel_follows_only_to_a_lan_address(string host, bool usable) =>
+        Assert.Equal(usable, verpixeld.MediaPlayer.Audio.PixToneOutputService.IsUsable(host));
+
     [Fact]
     public void Status_screen_tells_a_speaker_from_a_panel()
     {

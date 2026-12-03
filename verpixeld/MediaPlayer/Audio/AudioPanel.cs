@@ -9,6 +9,12 @@ public sealed class AudioPanel
     /// <summary>IPv4 address of the panel.</summary>
     public string Host { get; set; } = "";
 
+    /// <summary>
+    ///     The name the panel reports ("host" in its /status), remembered so verpixeld can find it again when its
+    ///     address changes (the reTerminal moving between LAN and Wi-Fi).
+    /// </summary>
+    public string Name { get; set; } = "";
+
     /// <summary>The panel gets the play state, lists, title, cover, clock and wall picture, and its keys work.</summary>
     public bool Enabled { get; set; } = true;
 
