@@ -90,6 +90,7 @@ public class Program
         app.MapRadioEndpoints();
         // The audio board panel works without a page open; start its bridge now.
         app.Services.GetRequiredService<verpixeld.MediaPlayer.Audio.PanelBridgeService>();
+        app.Services.GetRequiredService<PanelHomeService>();
         app.Services.GetRequiredService<verpixeld.Services.HaAudioDevice>();
         app.MapVisualizerEndpoints();
         app.MapSettingsEndpoints();
@@ -102,9 +103,14 @@ public class Program
         app.MapAiEndpoints();
         app.MapVoiceEndpoints();
         app.MapMusicSearchEndpoints();
+        app.MapMusicQueueEndpoints();
+        app.MapWeatherEndpoints();
+        app.MapCameraEndpoints();
+        app.MapImageEndpoints();
         app.MapPreviewEndpoints();
         app.MapNowPlayingEndpoints();
         app.MapHomeAssistantEndpoints();
+        app.MapPanelHomeEndpoints();
         app.MapGeoEndpoints();
         app.MapPlaylistEndpoints();
         app.MapCanvasRotationEndpoints();

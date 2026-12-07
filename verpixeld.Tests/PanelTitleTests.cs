@@ -31,6 +31,17 @@ public class PanelTitleTests
         Assert.False(rp2350.Jpeg);
     }
 
+    [Fact]
+    public void Status_wall_marks_a_panel_that_shows_the_live_wall()
+    {
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.5","jpg":1,"wall":1}""", "10.0.0.5", "http", out var shows));
+        Assert.True(shows.ShowsWall);
+        Assert.True(AudioDiscovery.TryParseStatusJson(
+            """{"kind":"verpixeld-audio","ip":"10.0.0.5","jpg":1}""", "10.0.0.5", "http", out var older));
+        Assert.False(older.ShowsWall);
+    }
+
     [Theory]
     [InlineData("Ferry Corsten", "Continuous Mix, Vol. 1", "Ferry Corsten - Continuous Mix, Vol. 1")]
     [InlineData("Ferry Corsten - Topic", "Out of the Blue", "Ferry Corsten - Out of the Blue")]

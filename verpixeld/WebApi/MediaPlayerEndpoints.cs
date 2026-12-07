@@ -24,8 +24,9 @@ public static class MediaPlayerEndpoints
 
         var group = app.MapGroup("/api/media");
 
-        // Get media player status
-        group.MapGet("/status", () =>
+        // Get media player status. ?lite=true leaves out the file lists (1.3 MB with a big library), for panels
+        // that only want the state and the volume.
+        group.MapGet("/status", (bool? lite) =>
         {
             var metadata = mediaService.Metadata;
             return Results.Json(new
@@ -56,9 +57,9 @@ public static class MediaPlayerEndpoints
                         ? Path.GetFileName(mediaService.ModFilePath)
                         : null,
                     ffmpegAvailable = MediaPlayerService.FFmpegAvailable,
-                    availableVideos = mediaService.GetAvailableVideos(),
-                    availableAudioFiles = mediaService.GetAvailableAudioFiles(),
-                    availableModFiles = mediaService.GetAvailableModFiles(),
+                    availableVideos = lite == true ? null : mediaService.GetAvailableVideos(),
+                    availableAudioFiles = lite == true ? null : mediaService.GetAvailableAudioFiles(),
+                    availableModFiles = lite == true ? null : mediaService.GetAvailableModFiles(),
                     // Network video info
                     isNetworkVideo = mediaService.IsNetworkVideo,
                     networkShareName = mediaService.NetworkShareName,
@@ -164,8 +165,20 @@ public static class MediaPlayerEndpoints
         {
             var dir = MediaLibrary.ResolveDirectory(MediaLibrary.BrowseRoot, path);
             string? image = null;
-            if (dir != null && !string.IsNullOrWhiteSpace(path)) image = MediaCover.FindForFolder(dir);
+            if (dir != null && !string.IsNullOrWhiteSpace(path)) image = MediaCover.FindForFolder(dir) ?? MediaCover.FindFrontScan(dir);
             else if (MediaLibrary.ResolveMediaFile(path, MediaLibrary.BrowseRoot) is { } file) image = MediaCover.FindNextTo(file);
+            if (image == null && dir != null && !string.IsNullOrWhiteSpace(path))
+            {
+                // No picture file: the cover in the first track. "None" is kept too (empty), FFmpeg is slow.
+                var albumKey = dir + "|" + Directory.GetLastWriteTimeUtc(dir).Ticks;
+                if (!coverCache.TryGetValue(albumKey, out var album))
+                {
+                    album = await MediaCover.AlbumEmbeddedAsync(dir, 320) ?? [];
+                    if (coverCache.Count > 400) coverCache.Clear();
+                    coverCache[albumKey] = album;
+                }
+                return album.Length > 0 ? Results.File(album, "image/jpeg") : Results.NotFound();
+            }
             if (image == null) return Results.NotFound();
             var key = image + "|" + File.GetLastWriteTimeUtc(image).Ticks;
             if (!coverCache.TryGetValue(key, out var jpeg))

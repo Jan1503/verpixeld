@@ -1296,7 +1296,10 @@ public class VideoPlayer : IDisposable
             {
                 // Positive slider = delay audio. The board already delays by the DMA queue,
                 // so that latency is the zero point and the slider moves either side of it.
-                videoHoldMs = PixToneDeviceLatencyMs - _audioSyncOffsetMs;
+                // The board says how long it holds the sound (a Wi-Fi panel grows its cushion after
+                // dropouts, 250 ms and more); older boards do not, then the I2S queue estimate is used.
+                var boardMs = _vap1.DeviceLatencyMs > 0 ? _vap1.DeviceLatencyMs : PixToneDeviceLatencyMs;
+                videoHoldMs = boardMs - _audioSyncOffsetMs;
                 if (videoHoldMs < 0)
                 {
                     audioDelayMs = -videoHoldMs;

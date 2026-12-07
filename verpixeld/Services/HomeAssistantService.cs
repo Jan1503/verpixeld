@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
@@ -36,8 +37,23 @@ public sealed class HomeAssistantService
     private int _nextId = 20;
     private volatile bool _mqttResultSeen;
 
+    private const int IdSubRegistry = 6;
+
+    // Commands that wait for their answer (RequestAsync): id -> the whole "result" message.
+    private readonly ConcurrentDictionary<int, TaskCompletionSource<string?>> _pending = new();
+    private int _registryLoad;
+
     /// <summary>True when HA accepted <c>mqtt/subscribe</c> (MQTT integration is loaded).</summary>
     public bool MqttAvailable { get; private set; }
+
+    /// <summary>Areas, floors and which area each entity is in; empty until the first load after connecting.</summary>
+    public HaRegistry Registry { get; private set; } = HaRegistry.Empty;
+
+    /// <summary>Raised when the registry (areas, floors, devices, entities) was loaded again.</summary>
+    public event Action? RegistryChanged;
+
+    /// <summary>A live state change from HA: entity id, the old state (null when new), the new state.</summary>
+    public event Action<string, string?, string>? StateChanged;
 
     /// <summary>Fired once per connection after the MQTT subscribe result (or a short timeout).</summary>
     public event Action? DeviceChannelReady;
@@ -186,6 +202,11 @@ public sealed class HomeAssistantService
                 await SendAsync(ws, new { id = IdSubMqtt, type = "mqtt/subscribe", topic = "verpixeld/wall/#" }, ct);
                 await SendAsync(ws, new { id = IdSubMqttAudio, type = "mqtt/subscribe", topic = "verpixeld/audio/#" }, ct);
                 _ = WatchMqttSubscribeAsync(ct);
+                // Renamed rooms and moved devices show on the panel without a restart.
+                foreach (var (i, ev) in new[] { "area_registry_updated", "floor_registry_updated", "device_registry_updated",
+                             "entity_registry_updated" }.Select((e, i) => (i, e)))
+                    await SendAsync(ws, new { id = IdSubRegistry + i, type = "subscribe_events", event_type = ev }, ct);
+                _ = LoadRegistrySoonAsync(TimeSpan.FromSeconds(1), ct);
 
                 _log.LogInformation("Connected (states + persistent notifications + MQTT device)");
                 HomeAssistantBridge.Connected = true;
@@ -208,6 +229,7 @@ public sealed class HomeAssistantService
             HomeAssistantBridge.Connected = false;
             MqttAvailable = false;
             _ws = null;
+            FailPending();
             if (ct.IsCancellationRequested) break;
 
             await Task.Delay(TimeSpan.FromSeconds(backoffSeconds), ct).ContinueWith(_ => { }, ct);
@@ -291,6 +313,116 @@ public sealed class HomeAssistantService
         }
 
         return result;
+    }
+
+    // ---- commands with an answer ----------------------------------------------------------------
+
+    /// <summary>
+    ///     Sends a command (any object; its "id" is set here) and waits for HA's "result" message, whole.
+    ///     Null when not connected, on a timeout or when the connection drops.
+    /// </summary>
+    public async Task<string?> RequestAsync(object command, TimeSpan timeout)
+    {
+        var ws = _ws;
+        var ct = _cts?.Token ?? CancellationToken.None;
+        if (ws is not { State: WebSocketState.Open } || ct.IsCancellationRequested) return null;
+        var id = Interlocked.Increment(ref _nextId);
+        var node = JsonSerializer.SerializeToNode(command)!.AsObject();
+        node["id"] = id;
+        var waiter = new TaskCompletionSource<string?>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _pending[id] = waiter;
+        try
+        {
+            await SendAsync(ws, node, ct);
+            var done = await Task.WhenAny(waiter.Task, Task.Delay(timeout, ct));
+            return done == waiter.Task ? waiter.Task.Result : null;
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or WebSocketException or InvalidOperationException)
+        {
+            return null;
+        }
+        finally
+        {
+            _pending.TryRemove(id, out _);
+        }
+    }
+
+    private void FailPending()
+    {
+        foreach (var id in _pending.Keys)
+            if (_pending.TryRemove(id, out var w)) w.TrySetResult(null);
+    }
+
+    /// <summary>Calls a service on one entity. True when HA reported success.</summary>
+    public async Task<bool> CallServiceAsync(string domain, string service, string entityId,
+        IDictionary<string, object?>? data = null)
+    {
+        var serviceData = new Dictionary<string, object?>(data ?? new Dictionary<string, object?>());
+        var answer = await RequestAsync(new
+        {
+            type = "call_service",
+            domain,
+            service,
+            service_data = serviceData,
+            target = new { entity_id = entityId }
+        }, TimeSpan.FromSeconds(8));
+        if (answer == null) return false;
+        using var doc = JsonDocument.Parse(answer);
+        var ok = doc.RootElement.TryGetProperty("success", out var s) && s.ValueKind == JsonValueKind.True;
+        if (!ok)
+            _log.LogWarning("{Domain}.{Service} on {Entity}: {Error}", domain, service, entityId,
+                doc.RootElement.TryGetProperty("error", out var e) ? e.ToString() : "?");
+        return ok;
+    }
+
+    /// <summary>A camera's current picture (JPEG as HA gives it), or null.</summary>
+    public async Task<byte[]?> CameraImageAsync(string entityId, CancellationToken ct)
+    {
+        var http = _http;
+        if (http == null) return null;
+        try
+        {
+            using var resp = await http.GetAsync($"api/camera_proxy/{Uri.EscapeDataString(entityId)}", ct);
+            if (!resp.IsSuccessStatusCode) return null;
+            return await resp.Content.ReadAsByteArrayAsync(ct);
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException)
+        {
+            _log.LogDebug("camera {Entity}: {Message}", entityId, ex.Message);
+            return null;
+        }
+    }
+
+    // ---- registry (areas, floors, devices, entities) -------------------------------------------
+
+    /// <summary>Loads the registry after a short wait; several triggers in that time load it once.</summary>
+    private async Task LoadRegistrySoonAsync(TimeSpan delay, CancellationToken ct)
+    {
+        var mine = Interlocked.Increment(ref _registryLoad);
+        try { await Task.Delay(delay, ct); }
+        catch (OperationCanceledException) { return; }
+        if (mine != Volatile.Read(ref _registryLoad)) return;
+        try
+        {
+            var timeout = TimeSpan.FromSeconds(20);
+            var areas = await RequestAsync(new { type = "config/area_registry/list" }, timeout);
+            var floors = await RequestAsync(new { type = "config/floor_registry/list" }, timeout);
+            var devices = await RequestAsync(new { type = "config/device_registry/list" }, timeout);
+            var entities = await RequestAsync(new { type = "config/entity_registry/list" }, timeout);
+            if (areas == null || devices == null || entities == null)
+            {
+                _log.LogWarning("Registry not loaded (no answer)");
+                return;
+            }
+            Registry = HaRegistry.Parse(areas, floors, devices, entities);
+            _log.LogInformation("Registry: {Areas} areas, {Floors} floors, {Entities} entities",
+                Registry.Areas.Count, Registry.Floors.Count, Registry.Entities.Count);
+            RegistryChanged?.Invoke();
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Registry: {Message}", ex.Message);
+        }
     }
 
     public async Task PublishMqttAsync(string topic, string payload, bool retain = false)
@@ -377,6 +509,11 @@ public sealed class HomeAssistantService
             {
                 case "result":
                     var cmdId = root.TryGetProperty("id", out var idEl) && idEl.TryGetInt32(out var n) ? n : -1;
+                    if (_pending.TryRemove(cmdId, out var waiter))
+                    {
+                        waiter.TrySetResult(json);
+                        break;
+                    }
                     var success = !root.TryGetProperty("success", out var okEl) || okEl.ValueKind != JsonValueKind.False;
                     if (!success)
                     {
@@ -397,6 +534,12 @@ public sealed class HomeAssistantService
 
                 case "event":
                     if (!root.TryGetProperty("event", out var ev)) break;
+                    if (ev.TryGetProperty("event_type", out var etEl) && etEl.GetString() is { } et &&
+                        et.EndsWith("_registry_updated", StringComparison.Ordinal))
+                    {
+                        _ = LoadRegistrySoonAsync(TimeSpan.FromSeconds(3), _cts?.Token ?? CancellationToken.None);
+                        break;
+                    }
                     if (ev.TryGetProperty("topic", out var topicEl) && topicEl.ValueKind == JsonValueKind.String)
                     {
                         var topic = topicEl.GetString() ?? "";
@@ -421,7 +564,18 @@ public sealed class HomeAssistantService
                         }
                         if (data.TryGetProperty("new_state", out var newState) &&
                             newState.ValueKind == JsonValueKind.Object)
+                        {
                             StoreEntity(newState, raiseToast: true);
+                            var id = newState.TryGetProperty("entity_id", out var eid) ? eid.GetString() : null;
+                            var now = newState.TryGetProperty("state", out var ns) ? ns.GetString() ?? "" : "";
+                            string? was = data.TryGetProperty("old_state", out var os) && os.ValueKind == JsonValueKind.Object &&
+                                          os.TryGetProperty("state", out var osv) ? osv.GetString() : null;
+                            if (!string.IsNullOrEmpty(id) && StateChanged is { } changed)
+                            {
+                                try { changed(id, was, now); }
+                                catch (Exception ex) { _log.LogWarning("state handler: {Message}", ex.Message); }
+                            }
+                        }
                     }
                     break;
             }

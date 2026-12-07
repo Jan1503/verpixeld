@@ -214,6 +214,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<SleepTimerService>();
         services.AddSingleton<AlarmService>();
         services.AddSingleton<SongLogService>();
+        services.AddSingleton<MusicQueueService>();
         services.AddSingleton<MediaPlayer.Audio.PanelBridgeService>();
 
         services.AddSingleton(sp =>
@@ -247,6 +248,10 @@ public static class ServiceCollectionExtensions
             return new HaToastService(cm, cm.Width, cm.Height, sp.GetRequiredService<HomeAssistantService>(),
                 sp.GetRequiredService<ILogger<HaToastService>>());
         });
+
+        services.AddSingleton(sp => new PanelHomeService(sp.GetRequiredService<HomeAssistantService>(),
+            sp.GetRequiredService<MediaPlayer.Audio.PixToneOutputService>(),
+            sp.GetRequiredService<ILogger<PanelHomeService>>()));
 
         services.AddSingleton(sp =>
         {

@@ -84,11 +84,16 @@ public sealed class PixToneOutputService
 
         public bool FullScreen => Screen >= 2;
 
+        /// <summary>"wall":1 in /status: the panel shows the live wall now and wants it even while audio plays.</summary>
+        public bool ShowsWall;
+
         /// <summary>The board wants each audio packet twice ("dup":1 in /status, Wi-Fi boards).</summary>
         public bool Redundant;
 
         /// <summary>How much later the copy goes ("dupms"); set on the board's web page.</summary>
         public int RedundantDelayMs = PixToneSender.RedundancyDefaultMs;
+        /// <summary>The board's own latency ("lat" in /status), 0 while unknown.</summary>
+        public int LatencyMs;
         public string Name = "";
         public string Version = "";
         public (int Volume, bool Muted)? Reported;
@@ -125,6 +130,9 @@ public sealed class PixToneOutputService
 
     /// <summary>The panel lists (<c>VLST</c>), asked for about once a second and sent to every panel.</summary>
     public Func<IEnumerable<byte[]>>? PanelPackets { get; set; }
+
+    /// <summary>The alert datagram (<c>VALR</c>) for full panels, asked for about once a second.</summary>
+    public Func<byte[]?>? PanelAlert { get; set; }
 
     /// <summary>The settings datagram (<c>VSET</c>) for a panel that does or does not dim with the wall.</summary>
     public Func<bool, byte[]>? PanelSettings { get; set; }
@@ -168,6 +176,9 @@ public sealed class PixToneOutputService
 
     /// <summary>The sound goes to at least one panel.</summary>
     public bool IsSelected => Primary != null;
+
+    /// <summary>What the main audio board reports as its latency (ms), 0 while unknown.</summary>
+    public int DeviceLatencyMs => Primary?.LatencyMs ?? 0;
 
     /// <summary>Address of the main audio board, or "".</summary>
     public string Host => Primary?.Host ?? "";
@@ -559,8 +570,10 @@ public sealed class PixToneOutputService
         link.Version = board.Version;
         link.Jpeg = board.Jpeg;
         link.Screen = board.Screen;
+        link.ShowsWall = board.ShowsWall;
         link.Redundant = board.Redundant;
         link.RedundantDelayMs = board.RedundantDelayMs;
+        link.LatencyMs = board.LatencyMs;
         link.WantPicPort = board.PicturePort > 0 ? board.PicturePort : PixToneProtocol.Port;
         if (restarted || wasAway)
         {
@@ -981,9 +994,10 @@ public sealed class PixToneOutputService
                     lastPlay = play;
                     nextPlay = now.AddSeconds(1);
                     var extra = new List<byte[]>();
-                    byte[]? follow = null, own = null;
+                    byte[]? follow = null, own = null, alert = null;
                     try
                     {
+                        alert = PanelAlert?.Invoke();
                         if (links.Any(l => l.Panel.FollowsWall)) follow = PanelSettings?.Invoke(true);
                         if (links.Any(l => !l.Panel.FollowsWall)) own = PanelSettings?.Invoke(false);
                         if (PanelPackets?.Invoke() is { } more) extra.AddRange(more);
@@ -999,14 +1013,17 @@ public sealed class PixToneOutputService
                         if (settings != null) SendSafe(link, settings);
                         // Lists and the web address: small, and the speaker's menu shows the lists too.
                         if (link.Screen >= 1) SendSafe(link, extra.ToArray());
+                        if (alert != null && link.FullScreen) SendSafe(link, alert);
                     }
                 }
 
                 // Pictures only to panels that answer: an unreachable one must not hold up the others (a
                 // failed send there used to drop every panel's sockets and pause the feed). Each panel's
-                // trouble stays its own.
-                if (WallPreview && !Suppressed())
-                    foreach (var link in links.Where(l => l.Online && l.FullScreen))
+                // trouble stays its own. While music or radio play the picture stays home, except for a panel
+                // that shows the live wall right now.
+                var suppressed = WallPreview && Suppressed();
+                if (WallPreview)
+                    foreach (var link in links.Where(l => l.Online && l.FullScreen && (!suppressed || l.ShowsWall)))
                     {
                         try
                         {

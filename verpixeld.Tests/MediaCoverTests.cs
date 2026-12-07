@@ -63,6 +63,30 @@ public class MediaCoverTests : IDisposable
     }
 
     [Fact]
+    public void Album_without_folder_picture_takes_the_front_scan()
+    {
+        var album = Path.Combine(_root, "Music", "Deep Dance 43");
+        var track = Touch("Music", "Deep Dance 43", "01 - Mix.mp3");
+        Touch("Music", "Deep Dance 43", "Twilightnzb.jpg");
+        Touch("Music", "Deep Dance 43", "Cover", "Deep Dance 43 - Back1.jpg");
+        Assert.Null(MediaCover.FindForFolder(album));
+        Assert.Null(MediaCover.FindFrontScan(album));
+        var front = Touch("Music", "Deep Dance 43", "Cover", "Deep Dance 43 - Front.jpg");
+        Assert.Equal(front, MediaCover.FindFrontScan(album));
+        Assert.Equal(track, MediaCover.FirstTrack(album));
+    }
+
+    [Fact]
+    public void First_track_looks_into_cd_folders_only()
+    {
+        Touch("Music", "Artist", "Album", "01.mp3");
+        Assert.Null(MediaCover.FirstTrack(Path.Combine(_root, "Music", "Artist")));
+        var cd1 = Touch("Music", "Box", "CD1", "01.mp3");
+        Touch("Music", "Box", "CD2", "01.mp3");
+        Assert.Equal(cd1, MediaCover.FirstTrack(Path.Combine(_root, "Music", "Box")));
+    }
+
+    [Fact]
     public void Nothing_there_gives_null()
     {
         var film = Touch("Movies", "Plain", "plain.mkv");

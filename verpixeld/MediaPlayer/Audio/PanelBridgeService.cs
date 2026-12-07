@@ -24,6 +24,7 @@ public sealed class PanelBridgeService
     private readonly SleepTimerService _sleep;
     private readonly AlarmService _alarms;
     private readonly SongLogService _songs;
+    private readonly MusicQueueService _queue;
     private readonly IAudioVisualizerService _visualizer;
     private readonly CanvasManagement.CanvasManager _canvasManager;
     private readonly verpixeld.Interfaces.INightModeManager _night;
@@ -54,8 +55,10 @@ public sealed class PanelBridgeService
         RadioService radio, SleepTimerService sleep, AlarmService alarms, SongLogService songs,
         IAudioVisualizerService visualizer, CanvasManagement.CanvasManager canvasManager,
         verpixeld.Layout.LayoutStorageManager layoutStorage, verpixeld.Interfaces.IDisplayLayoutManager layoutManager,
-        IConfiguration configuration, verpixeld.Interfaces.INightModeManager night, ILogger<PanelBridgeService> log)
+        IConfiguration configuration, verpixeld.Interfaces.INightModeManager night, MusicQueueService queue,
+        ILogger<PanelBridgeService> log)
     {
+        _queue = queue;
         _night = night;
         _log = log;
         _board = board;
@@ -262,15 +265,20 @@ public sealed class PanelBridgeService
         {
             case PanelKey.PlayPause:
                 if (_media.IsRunning) _media.TogglePause();
+                // After a stop, Play starts the last song of the music queue again.
+                else if (_queue.TryResume()) { }
                 else if (_radio.LastStation is { } last) await _radio.PlayAsync(last);
                 break;
             case PanelKey.Stop:
+                _queue.Stopped();
                 if (_alarms.Ringing != null) _alarms.StopRinging();
                 if (_media.IsRadioPlaying) await _radio.StopAsync();
                 else await _media.StopAsync();
                 break;
             case PanelKey.Next:
-                if (_media.IsRadioPlaying) await _radio.StepAsync(1);
+                // The music queue plays its next song while it holds songs.
+                if (_queue.TryNext()) { }
+                else if (_media.IsRadioPlaying) await _radio.StepAsync(1);
                 else await _media.PlayNextAsync();
                 break;
             case PanelKey.Previous:

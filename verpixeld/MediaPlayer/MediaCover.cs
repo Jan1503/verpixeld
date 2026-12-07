@@ -51,6 +51,73 @@ public static class MediaCover
         return null;
     }
 
+    /// <summary>Subfolders people keep an album's scans in.</summary>
+    private static readonly string[] ScanFolders = ["cover", "covers", "artwork", "scans", "art"];
+
+    /// <summary>At most this many FFmpeg runs for library tiles at a time (a page asks for many at once).</summary>
+    private static readonly SemaphoreSlim EmbeddedGate = new(3);
+
+    /// <summary>
+    ///     An album's front scan when it has no folder.jpg: "Deep Dance 60 - Front.jpg" in the folder or in its
+    ///     Cover subfolder. Any other picture is left alone (back, CD, adverts of the download).
+    /// </summary>
+    internal static string? FindFrontScan(string dir)
+    {
+        try
+        {
+            if (Front(dir) is { } here) return here;
+            return Directory.GetDirectories(dir)
+                .Where(d => ScanFolders.Contains(Path.GetFileName(d), StringComparer.OrdinalIgnoreCase))
+                .Select(d => FindForFolder(d) ?? Front(d))
+                .FirstOrDefault(f => f != null);
+        }
+        catch
+        {
+            return null;
+        }
+
+        static string? Front(string d) => Directory.GetFiles(d)
+            .Where(f => Extensions.Contains(Path.GetExtension(f), StringComparer.OrdinalIgnoreCase) &&
+                        System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileNameWithoutExtension(f), @"(?i)(?<!\p{L})front(?!\p{L})"))
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    /// <summary>The first track of an album folder, or of its first CD folder; null for folders of folders.</summary>
+    internal static string? FirstTrack(string dir)
+    {
+        try
+        {
+            if (First(dir) is { } here) return here;
+            return Directory.GetDirectories(dir)
+                .Where(d => System.Text.RegularExpressions.Regex.IsMatch(Path.GetFileName(d), @"(?i)^(cd|dis[ck])[\s_-]*\d+"))
+                .OrderBy(d => d, StringComparer.OrdinalIgnoreCase)
+                .Select(First)
+                .FirstOrDefault(f => f != null);
+        }
+        catch
+        {
+            return null;
+        }
+
+        static string? First(string d) => Directory.GetFiles(d)
+            .Where(IsAudioFile)
+            .OrderBy(f => f, StringComparer.OrdinalIgnoreCase)
+            .FirstOrDefault();
+    }
+
+    /// <summary>The cover stored in an album folder's first track, as JPEG.</summary>
+    public static async Task<byte[]?> AlbumEmbeddedAsync(string dir, int max)
+    {
+        if (FirstTrack(dir) is not { } track) return null;
+        await EmbeddedGate.WaitAsync();
+        try { return await EmbeddedAsync(track, max); }
+        finally { EmbeddedGate.Release(); }
+    }
+
+    private static bool IsAudioFile(string file) =>
+        Configuration.MediaLibrary.AudioExtensions.Contains(Path.GetExtension(file), StringComparer.OrdinalIgnoreCase);
+
     /// <summary>A picture file for this media file: its own, its folder's, the season's or the show's.</summary>
     internal static string? FindNextTo(string mediaFile)
     {
@@ -102,9 +169,12 @@ public static class MediaCover
             : null;
     }
 
-    /// <summary>The cover stored in the file (attached picture of MKV, MP4, MP3, FLAC).</summary>
+    /// <summary>
+    ///     The cover stored in the file (attached picture of MKV, MP4, MP3, FLAC). In a music file every video
+    ///     stream is a picture: only the first is taken, as FFmpeg's mjpeg output fails with more than one.
+    /// </summary>
     private static Task<byte[]?> EmbeddedAsync(string file, int max) =>
-        RunFfmpegAsync($"-v error -i \"{file}\" -map 0:v -map -0:V -frames:v 1 " +
+        RunFfmpegAsync($"-v error -i \"{file}\" {(IsAudioFile(file) ? "-map 0:v:0" : "-map 0:v -map -0:V")} -frames:v 1 " +
                        $"-vf \"scale='min({max},iw)':-2\" -f mjpeg -");
 
     /// <summary>A telling frame from about 10 % into the film (at least 30 s, at most 10 min).</summary>

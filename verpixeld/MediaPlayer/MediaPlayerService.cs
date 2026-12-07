@@ -106,15 +106,16 @@ public class MediaPlayerService : IDisposable
 
     /// <summary>
     ///     The panel title for the next YouTube start ("Artist - Title" from the music search, which knows the
-    ///     artist); taken once. Without it the panels get the video's title.
+    ///     artist); taken once, when the start begins (not after yt-dlp, when a newer start may have set its
+    ///     own). Without it the panels get the video's title.
     /// </summary>
     public string? NextBoardTitle { get; set; }
 
-    private string TakeBoardTitle(string? fallback)
+    private string? TakeBoardTitle()
     {
         var t = NextBoardTitle;
         NextBoardTitle = null;
-        return string.IsNullOrWhiteSpace(t) ? fallback ?? "" : t;
+        return string.IsNullOrWhiteSpace(t) ? null : t;
     }
 
     public bool HasAudioPlaylist => _audioPlaylist.Count > 0;
@@ -234,6 +235,24 @@ public class MediaPlayerService : IDisposable
 
     // How to start the last thing again (Play on a stopped player): any source, not just a library file.
     private Func<Task>? _replay;
+
+    // Every start takes a number. YouTube's slow part (yt-dlp, seconds) runs before the switch; a start whose
+    // number is no longer the newest when it gets there gives up, so the last thing asked for plays (a radio
+    // station picked meanwhile used to be replaced by the older song). Its own failure path must not stop
+    // what a newer start began either.
+    private long _request;
+
+    private long BeginRequest() => Interlocked.Increment(ref _request);
+
+    private bool Superseded(long request) => Interlocked.Read(ref _request) != request;
+
+    private bool GiveUpIfSuperseded(long request, string what)
+    {
+        if (!Superseded(request)) return false;
+        _log.LogInformation("[YOUTUBE] {What}: a newer start came meanwhile, not switching", what);
+        LastPlaybackError = "Replaced by a newer start";
+        return true;
+    }
 
     public bool CanReplay => _replay != null;
 
@@ -401,6 +420,7 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     public async Task PlayVideoAsync(string videoPath, bool loop = true)
     {
+        BeginRequest();
         _replay = () => PlayVideoAsync(videoPath, loop);
         if (!File.Exists(videoPath))
         {
@@ -432,6 +452,7 @@ public class MediaPlayerService : IDisposable
     public async Task PlayNetworkVideoAsync(string url, string shareName, string filePath, string protocol,
         bool loop = true)
     {
+        BeginRequest();
         _replay = () => PlayNetworkVideoAsync(url, shareName, filePath, protocol, loop);
         LastPlaybackError = null; // the caller reports this attempt's error, not an older one
         // Store network video info, clear audio/YouTube state
@@ -457,7 +478,13 @@ public class MediaPlayerService : IDisposable
     /// <param name="audioOnly">If true, play audio only without showing video on display</param>
     public async Task<bool> PlayYouTubeVideoAsync(string youtubeUrl, bool loop = false, bool audioOnly = false)
     {
-        _replay = () => PlayYouTubeVideoAsync(youtubeUrl, loop, audioOnly);
+        var request = BeginRequest();
+        var boardTitle = TakeBoardTitle();
+        _replay = () =>
+        {
+            NextBoardTitle = boardTitle;   // a replay keeps "Artist - Title"
+            return PlayYouTubeVideoAsync(youtubeUrl, loop, audioOnly);
+        };
         LastPlaybackError = null;
         
         if (!YtDlpAvailable)
@@ -487,6 +514,7 @@ public class MediaPlayerService : IDisposable
                 _log.LogError("[YOUTUBE] {LastPlaybackError}", LastPlaybackError);
                 return false;
             }
+            if (GiveUpIfSuperseded(request, youtubeUrl)) return false;
 
             await StopAsync();
 
@@ -502,7 +530,7 @@ public class MediaPlayerService : IDisposable
             _isRunning = true;
 
             _log.LogInformation("[YOUTUBE] Playing audio-only: {Title}", audioInfo.Title);
-            _videoPlayer.SetBoardTitle(TakeBoardTitle(audioInfo.Title));
+            _videoPlayer.SetBoardTitle(boardTitle ?? audioInfo.Title);
             await _videoPlayer.PlayAudioOnlyAsync(audioInfo.AudioUrl!, loop);
             _videoPlayer.SetBoardCover(audioInfo.Thumbnail);
 
@@ -533,6 +561,8 @@ public class MediaPlayerService : IDisposable
             return false;
         }
 
+        if (GiveUpIfSuperseded(request, youtubeUrl)) return false;
+
         // NOW stop current playback - URL is ready, minimize the gap
         await StopAsync(userInitiated: false, keepOverlay: true);
 
@@ -559,7 +589,7 @@ public class MediaPlayerService : IDisposable
         _log.LogInformation("[YOUTUBE] Format: {Width}x{Height} ({Value})", playbackInfo.Width, playbackInfo.Height, (playbackInfo.IsAdaptive ? "adaptive" : "combined"));
 
         _isRunning = true;
-        _videoPlayer.SetBoardTitle(TakeBoardTitle(playbackInfo.Title));
+        _videoPlayer.SetBoardTitle(boardTitle ?? playbackInfo.Title);
 
         _log.LogInformation("Using canvas: {Name} ({Width}x{Height}) (hidden until first frame)", _mediaCanvas.Name, _mediaCanvas.Width, _mediaCanvas.Height);
 
@@ -596,7 +626,7 @@ public class MediaPlayerService : IDisposable
         {
             LastPlaybackError ??= "Playback failed to start (403/429 or empty stream)";
             _log.LogError("[YOUTUBE] {LastPlaybackError}", LastPlaybackError);
-            await StopAsync();
+            if (!Superseded(request)) await StopAsync();   // not what a newer start began meanwhile
             return false;
         }
 
@@ -608,6 +638,7 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     private async Task PlayVideoInternalAsync(string source, string displayName, bool loop)
     {
+        var request = Interlocked.Read(ref _request);   // the callers took it right before, without waiting
         // Stop any current playback (but preserve extensions on other canvases)
         await StopAsync(userInitiated: false, keepOverlay: true);
 
@@ -633,7 +664,7 @@ public class MediaPlayerService : IDisposable
         {
             LastPlaybackError ??= "Playback failed to start";
             _log.LogError("{LastPlaybackError}", LastPlaybackError);
-            await StopAsync();
+            if (!Superseded(request)) await StopAsync();   // not what a newer start began meanwhile
         }
     }
 
@@ -770,6 +801,7 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     public async Task PlayRadioStreamAsync(string streamUrl, string stationName, string? coverUrl = null)
     {
+        BeginRequest();
         _replay = () => PlayRadioStreamAsync(streamUrl, stationName, coverUrl);
         _log.LogInformation("Starting radio stream: \"{StationName}\" → {StreamUrl}", stationName, streamUrl);
 
@@ -1035,6 +1067,7 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     public async Task PlayAudioAsync(string audioPath, bool loop = false)
     {
+        BeginRequest();
         _replay = () => PlayAudioAsync(audioPath, loop);
         if (!File.Exists(audioPath))
         {
@@ -1078,6 +1111,7 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     public async Task PlayNetworkAudioAsync(string url, string shareName, string filePath, bool loop = false)
     {
+        BeginRequest();
         _replay = () => PlayNetworkAudioAsync(url, shareName, filePath, loop);
         // Stop any current playback
         await StopAsync();

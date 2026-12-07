@@ -161,7 +161,7 @@ public static class MediaLibrary
                 if (string.IsNullOrEmpty(name) || name.StartsWith('.')) continue;
                 result.Directories.Add(new MediaBrowseEntry
                 {
-                    Name = name,
+                    Name = MediaNames.Readable(name),
                     Path = string.IsNullOrEmpty(rel) ? name : $"{rel}/{name}"
                 });
                 if (result.Directories.Count >= MaxBrowseEntries) break;
@@ -183,9 +183,9 @@ public static class MediaLibrary
                 var ext = Path.GetExtension(name);
                 var path = string.IsNullOrEmpty(rel) ? name : $"{rel}/{name}";
                 if (videos.Contains(ext))
-                    result.Videos.Add(new MediaBrowseEntry { Name = name, Path = path });
+                    result.Videos.Add(new MediaBrowseEntry { Name = MediaNames.Readable(name), Path = path });
                 else if (audio.Contains(ext))
-                    result.AudioFiles.Add(new MediaBrowseEntry { Name = name, Path = path });
+                    result.AudioFiles.Add(new MediaBrowseEntry { Name = MediaNames.Readable(name), Path = path });
                 if (result.Videos.Count + result.AudioFiles.Count >= MaxBrowseEntries) break;
             }
         }
