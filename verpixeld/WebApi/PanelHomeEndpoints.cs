@@ -1,3 +1,4 @@
+using CanvasManagement.Interfaces;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
@@ -90,6 +91,17 @@ public static class PanelHomeEndpoints
             cameras = home.DoorCameras().Select(c => new { id = c, name = home.CameraName(c) }),
             lastRing = home.LastRing()?.ToUnixTimeSeconds() ?? 0,
             now = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+        }));
+
+        // Every HA camera, for choosing the door's cameras on a panel.
+        group.MapGet("/cameras", () => Results.Json(new
+        {
+            success = true,
+            chosen = home.DoorCameras(),
+            cameras = HomeAssistantBridge.All().Select(e => e.EntityId)
+                .Where(x => x.StartsWith("camera.", StringComparison.Ordinal))
+                .Select(x => new { id = x, name = home.CameraName(x) })
+                .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)
         }));
 
         // The door's cameras (up to two, side by side) and the opener; "" opener: automatic.

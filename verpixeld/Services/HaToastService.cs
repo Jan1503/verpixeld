@@ -21,7 +21,7 @@ public sealed class HaToastService : IDisposable
     {
         if (string.IsNullOrEmpty(text)) return;
         using var rendered = _canvas!.RenderBdfTextToBitmap(text, color, fontName);
-        if (rendered != null) sk.DrawBitmap(rendered, x, y);
+        if (rendered != null) sk.DrawBitmap(rendered, x, y, SKSamplingOptions.Default, null);
     }
 
     private const int ZOrder = 340;

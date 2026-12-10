@@ -72,17 +72,19 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
                     }
 
                     var running = RunningExtensions?.Invoke() ?? Array.Empty<(string, object?)>();
+                    // every extension that names what it plays (two cameras: "Garage · Front door"); the cover of the first
                     string? title = null, cover = null;
+                    var titles = new List<string>();
                     foreach (var (_, instance) in running)
                     {
                         var inner = instance is DynamicExtension d ? d.Instance : instance;
-                        if (inner is ICanvasNowPlaying np && !string.IsNullOrWhiteSpace(np.NowPlayingTitle))
+                        if (inner is ICanvasNowPlaying np && np.NowPlayingTitle is { } t && !string.IsNullOrWhiteSpace(t))
                         {
-                            title = np.NowPlayingTitle;
-                            cover = np.NowPlayingCover;
-                            break;
+                            if (!titles.Contains(t.Trim())) titles.Add(t.Trim());
+                            cover ??= np.NowPlayingCover;
                         }
                     }
+                    if (titles.Count > 0) title = string.Join(" · ", titles);
                     if (title == null && running.Count > 0)
                         title = string.Join(" · ", running.Select(r => r.Name).Where(n => !string.IsNullOrWhiteSpace(n)).Distinct());
 

@@ -16,15 +16,57 @@ public class YouTubeService(ILogger<YouTubeService> log)
     private static bool? _ytDlpAvailable;
     private static readonly object _lock = new();
 
-    // Temporary workaround for the YouTube player-JS / SABR breakage
-    // (https://github.com/yt-dlp/yt-dlp/issues/17456#issuecomment-5325954656).
-    // Force the android client so extraction works until yt-dlp ships a fix.
-    private const string YoutubeExtractorArgs = "youtube:player_client=android";
+    // yt-dlp first picks its own YouTube clients (they need Deno, which the Docker image has). Only if that fails
+    // does it try once more with the android client alone. That one was forced as a workaround for a YouTube
+    // breakage (https://github.com/yt-dlp/yt-dlp/issues/17456#issuecomment-5325954656), but by now it often gets
+    // no audio at all ("Requested format is not available", seen 2026-12-09 with every song of a search).
+    private static readonly string?[] ExtractorArgsToTry = [null, "youtube:player_client=android"];
 
-    private static void AddYoutubeWorkaroundArgs(ProcessStartInfo psi)
+    private sealed record YtDlpRun(int ExitCode, string Output, string Error, bool TimedOut);
+
+    /// <summary>Runs yt-dlp with these arguments, once per entry of <see cref="ExtractorArgsToTry"/> until one succeeds.</summary>
+    private async Task<YtDlpRun?> RunYtDlpAsync(IReadOnlyList<string> args, int timeoutMs)
     {
-        psi.ArgumentList.Add("--extractor-args");
-        psi.ArgumentList.Add(YoutubeExtractorArgs);
+        YtDlpRun? last = null;
+        foreach (var extractorArgs in ExtractorArgsToTry)
+        {
+            if (last != null)
+                _log.LogInformation("yt-dlp failed, trying again with {ExtractorArgs}", extractorArgs);
+
+            var psi = new ProcessStartInfo("yt-dlp")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            if (extractorArgs != null)
+            {
+                psi.ArgumentList.Add("--extractor-args");
+                psi.ArgumentList.Add(extractorArgs);
+            }
+            foreach (var a in args)
+                psi.ArgumentList.Add(a);
+
+            using var proc = Process.Start(psi);
+            if (proc == null)
+                return null;
+
+            var outputTask = proc.StandardOutput.ReadToEndAsync();
+            var errorTask = proc.StandardError.ReadToEndAsync();
+            var exited = proc.WaitForExitAsync();
+            if (await Task.WhenAny(exited, Task.Delay(timeoutMs)) != exited)
+            {
+                try { proc.Kill(true); } catch { /* best effort, nothing to recover */ }
+                last = new YtDlpRun(-1, "", "", true);
+                continue;
+            }
+
+            last = new YtDlpRun(proc.ExitCode, await outputTask, await errorTask, false);
+            if (last.ExitCode == 0)
+                return last;
+        }
+        return last;
     }
     
     /// <summary>
@@ -43,6 +85,9 @@ public class YouTubeService(ILogger<YouTubeService> log)
         public int? Tbr { get; set; } // Total bitrate
         public int? Vbr { get; set; } // Video bitrate
         public int? Abr { get; set; } // Audio bitrate
+        public string? Protocol { get; set; } // https, m3u8_native, ...
+        /// <summary>HLS playlist: small segments, fetched without the range rules of the direct googlevideo URLs.</summary>
+        public bool IsHls => Protocol != null && Protocol.StartsWith("m3u8", StringComparison.OrdinalIgnoreCase);
         public bool HasVideo => !string.IsNullOrEmpty(VCodec) && VCodec != "none";
         public bool HasAudio => !string.IsNullOrEmpty(ACodec) && ACodec != "none";
         public bool IsCombined => HasVideo && HasAudio;
@@ -170,50 +215,26 @@ public class YouTubeService(ILogger<YouTubeService> log)
 
         try
         {
-            // Use yt-dlp to get JSON info
-            var psi = new ProcessStartInfo("yt-dlp")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-            
-            // Arguments: dump JSON info without downloading
-            psi.ArgumentList.Add("-j");           // Output JSON
-            psi.ArgumentList.Add("--no-playlist"); // Single video only
-            psi.ArgumentList.Add("--no-warnings");
-            AddYoutubeWorkaroundArgs(psi);
-            psi.ArgumentList.Add(url);
-
             _log.LogInformation("Getting video info: {Url}", url);
 
-            using var proc = Process.Start(psi);
-            if (proc == null)
+            // JSON info without downloading, single video only
+            var run = await RunYtDlpAsync(["-j", "--no-playlist", "--no-warnings", url], 30000);
+            if (run == null)
                 return null;
 
-            var outputTask = proc.StandardOutput.ReadToEndAsync();
-            var errorTask = proc.StandardError.ReadToEndAsync();
-
-            // Timeout after 30 seconds
-            var timeoutTask = Task.Delay(30000);
-            var completedTask = await Task.WhenAny(proc.WaitForExitAsync(), timeoutTask);
-
-            if (completedTask == timeoutTask)
+            if (run.TimedOut)
             {
                 _log.LogInformation("yt-dlp timed out");
-                try { proc.Kill(); } catch { /* best effort, nothing to recover */ }
                 return null;
             }
 
-            var output = await outputTask;
-            var error = await errorTask;
-
-            if (proc.ExitCode != 0)
+            if (run.ExitCode != 0)
             {
-                _log.LogError("yt-dlp failed: {Error}", error);
+                _log.LogError("yt-dlp failed: {Error}", run.Error);
                 return null;
             }
+
+            var output = run.Output;
 
             // Parse JSON output
             using var doc = JsonDocument.Parse(output);
@@ -246,13 +267,14 @@ public class YouTubeService(ILogger<YouTubeService> log)
                         Filesize = fmt.TryGetProperty("filesize", out var fs) && fs.ValueKind == JsonValueKind.Number ? fs.GetInt64() : null,
                         Tbr = fmt.TryGetProperty("tbr", out var tbr) && tbr.ValueKind == JsonValueKind.Number ? (int)tbr.GetDouble() : null,
                         Vbr = fmt.TryGetProperty("vbr", out var vbr) && vbr.ValueKind == JsonValueKind.Number ? (int)vbr.GetDouble() : null,
-                        Abr = fmt.TryGetProperty("abr", out var abr) && abr.ValueKind == JsonValueKind.Number ? (int)abr.GetDouble() : null
+                        Abr = fmt.TryGetProperty("abr", out var abr) && abr.ValueKind == JsonValueKind.Number ? (int)abr.GetDouble() : null,
+                        Protocol = fmt.TryGetProperty("protocol", out var proto) ? proto.GetString() : null
                     };
                     info.Formats.Add(format);
                 }
             }
 
-            _log.LogInformation("Found {Count} formats for: {Title} ({Duration:mm\\:ss})", info.Formats.Count, info.Title, info.Duration);
+            _log.LogInformation("Found {Count} formats for: {Title} ({Duration:hh\\:mm\\:ss})", info.Formats.Count, info.Title, info.Duration);
             return info;
         }
         catch (Exception ex)
@@ -263,62 +285,63 @@ public class YouTubeService(ILogger<YouTubeService> log)
     }
 
     /// <summary>
-    /// Select best format for the given canvas dimensions
-    /// Prefers combined streams (non-adaptive) when available, falls back to adaptive
+    /// Select best format for the given canvas dimensions.
+    /// Prefers separate video and audio streams (DASH): the combined format 18 is refused by YouTube's servers
+    /// (403) for many videos now. Picks the smallest video that still covers the canvas (720p at most), H.264
+    /// before VP9/AV1 at the same size (cheaper to decode). A combined stream is the fallback.
     /// </summary>
     public YouTubeFormat? SelectBestFormat(YouTubeVideoInfo info, int canvasWidth, int canvasHeight)
     {
         if (info.Formats.Count == 0)
             return null;
 
-        // Target: slightly larger than canvas to allow for quality
-        // But not too large to waste bandwidth
-        int targetHeight = Math.Max(canvasHeight, 144); // Minimum 144p
-        int maxHeight = Math.Min(canvasHeight * 3, 720); // Cap at 720p or 3x canvas
-        
-        _log.LogInformation("Selecting format for {CanvasWidth}x{CanvasHeight} canvas (target height: {TargetHeight}-{MaxHeight}p)", canvasWidth, canvasHeight, targetHeight, maxHeight);
+        const int maxHeight = 720;
+        _log.LogInformation("Selecting format for {CanvasWidth}x{CanvasHeight} canvas (up to {MaxHeight}p)", canvasWidth, canvasHeight, maxHeight);
 
-        // First, try to find a combined stream (non-adaptive) that fits
-        var combinedFormats = info.Formats
-            .Where(f => f.IsCombined && f.Height.HasValue)
-            .Where(f => f.Height >= targetHeight && f.Height <= maxHeight)
-            .OrderBy(f => f.Height) // Prefer smaller to save bandwidth
-            .ThenByDescending(f => f.Tbr ?? 0) // Then prefer higher bitrate
-            .ToList();
+        static int CodecRank(YouTubeFormat f) =>
+            f.VCodec != null && f.VCodec.StartsWith("avc", StringComparison.OrdinalIgnoreCase) ? 0
+            : f.VCodec != null && f.VCodec.StartsWith("vp", StringComparison.OrdinalIgnoreCase) ? 1 : 2;
 
-        if (combinedFormats.Count > 0)
+        // Depending on the client yt-dlp uses (TVHTML5 since 2026.12), YouTube refuses the direct https URLs
+        // (403 for any range) while the HLS playlists of the same video play: those first.
+        static int HlsRank(YouTubeFormat f) => f.IsHls ? 0 : 1;
+
+        bool Covers(YouTubeFormat f) => (f.Width ?? 0) >= canvasWidth * 0.9 && (f.Height ?? 0) >= canvasHeight;
+
+        YouTubeFormat? Pick(IEnumerable<YouTubeFormat> list)
         {
-            var best = combinedFormats.First();
-            _log.LogInformation("Selected combined format: {FormatId} ({Width}x{Height} @ {Tbr}kbps)", best.FormatId, best.Width, best.Height, best.Tbr);
-            return best;
+            var fit = list.Where(f => f.Height.HasValue && f.Height <= maxHeight).ToList();
+            if (fit.Count == 0) return null;
+            var covering = fit.Where(Covers).ToList();
+            return covering.Count > 0
+                ? covering.OrderBy(f => f.Height).ThenBy(HlsRank).ThenBy(CodecRank).ThenByDescending(f => f.Vbr ?? f.Tbr ?? 0).First()
+                : fit.OrderByDescending(f => f.Height).ThenBy(HlsRank).ThenBy(CodecRank).ThenByDescending(f => f.Vbr ?? f.Tbr ?? 0).First();
         }
 
-        // No suitable combined format, look for video-only streams
-        var videoFormats = info.Formats
-            .Where(f => f.HasVideo && !f.HasAudio && f.Height.HasValue)
-            .Where(f => f.Height >= targetHeight && f.Height <= maxHeight)
-            .OrderBy(f => f.Height)
-            .ThenByDescending(f => f.Vbr ?? f.Tbr ?? 0)
-            .ToList();
-
-        if (videoFormats.Count > 0)
+        // Separate video, with an audio-only stream to go with it
+        if (info.Formats.Any(f => (f.HasAudio || f.IsHls) && !f.HasVideo))
         {
-            var best = videoFormats.First();
-            _log.LogInformation("Selected adaptive video format: {FormatId} ({Width}x{Height} @ {Value}kbps)", best.FormatId, best.Width, best.Height, best.Vbr ?? best.Tbr);
-            return best;
+            var video = Pick(info.Formats.Where(f => f.HasVideo && !f.HasAudio));
+            if (video != null)
+            {
+                _log.LogInformation("Selected adaptive video format: {FormatId} ({Width}x{Height}, {Codec} @ {Value}kbps)", video.FormatId, video.Width, video.Height, video.VCodec, video.Vbr ?? video.Tbr);
+                return video;
+            }
         }
 
-        // Fall back to any video format
+        var combined = Pick(info.Formats.Where(f => f.IsCombined));
+        if (combined != null)
+        {
+            _log.LogInformation("Selected combined format: {FormatId} ({Width}x{Height} @ {Tbr}kbps)", combined.FormatId, combined.Width, combined.Height, combined.Tbr);
+            return combined;
+        }
+
         var anyVideo = info.Formats
             .Where(f => f.HasVideo && f.Height.HasValue)
-            .OrderBy(f => Math.Abs((f.Height ?? 0) - targetHeight))
+            .OrderBy(f => Math.Abs((f.Height ?? 0) - canvasHeight))
             .FirstOrDefault();
-
         if (anyVideo != null)
-        {
             _log.LogInformation("Selected fallback format: {FormatId} ({Width}x{Height})", anyVideo.FormatId, anyVideo.Width, anyVideo.Height);
-        }
-
         return anyVideo;
     }
 
@@ -327,10 +350,23 @@ public class YouTubeService(ILogger<YouTubeService> log)
     /// </summary>
     public YouTubeFormat? SelectBestAudioFormat(YouTubeVideoInfo info)
     {
-        // Prefer audio-only streams with good quality but reasonable bitrate
+        // HLS audio first (see SelectBestFormat: the direct URLs may be refused), then AAC/M4A over Opus for
+        // FFmpeg compatibility, the best bitrate of those
+        // yt-dlp lists HLS audio without a codec (acodec null, vcodec "none"): the higher format id is the
+        // better one (233 low, 234 high).
+        var hlsAudio = info.Formats
+            .Where(f => f.IsHls && f.VCodec == "none" && (f.ACodec == null || f.HasAudio))
+            .OrderByDescending(f => int.TryParse(f.FormatId, out var id) ? id : 0)
+            .FirstOrDefault();
+        if (hlsAudio != null)
+        {
+            _log.LogInformation("Selected audio format: {FormatId} (HLS)", hlsAudio.FormatId);
+            return hlsAudio;
+        }
+
         var audioFormats = info.Formats
             .Where(f => f.HasAudio && !f.HasVideo)
-            .Where(f => f.ACodec != null && !f.ACodec.Contains("opus")) // Prefer AAC/M4A over Opus for FFmpeg compatibility
+            .Where(f => f.ACodec != null && !f.ACodec.Contains("opus"))
             .OrderByDescending(f => f.Abr ?? f.Tbr ?? 0)
             .ToList();
 
@@ -346,7 +382,7 @@ public class YouTubeService(ILogger<YouTubeService> log)
         var best = audioFormats.FirstOrDefault();
         if (best != null)
         {
-            _log.LogInformation("Selected audio format: {FormatId} ({ACodec} @ {Value}kbps)", best.FormatId, best.ACodec, best.Abr ?? best.Tbr);
+            _log.LogInformation("Selected audio format: {FormatId} ({ACodec} @ {Value}kbps, {Protocol})", best.FormatId, best.ACodec, best.Abr ?? best.Tbr, best.Protocol);
         }
 
         return best;
@@ -389,51 +425,26 @@ public class YouTubeService(ILogger<YouTubeService> log)
         // Get the actual URLs using yt-dlp -g
         try
         {
-            var psi = new ProcessStartInfo("yt-dlp")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            psi.ArgumentList.Add("-g");                // Get URLs only
-            psi.ArgumentList.Add("--no-playlist");
-            psi.ArgumentList.Add("--no-warnings");
-            AddYoutubeWorkaroundArgs(psi);
-            psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add(formatSelector);
-            psi.ArgumentList.Add(youtubeUrl);
-
             _log.LogInformation("Getting playback URL for format: {FormatSelector}", formatSelector);
 
-            using var proc = Process.Start(psi);
-            if (proc == null)
+            // -g: URLs only
+            var run = await RunYtDlpAsync(["-g", "--no-playlist", "--no-warnings", "-f", formatSelector, youtubeUrl], 15000);
+            if (run == null)
                 return null;
 
-            var outputTask = proc.StandardOutput.ReadToEndAsync();
-            var errorTask = proc.StandardError.ReadToEndAsync();
-
-            var timeoutTask = Task.Delay(15000);
-            var completedTask = await Task.WhenAny(proc.WaitForExitAsync(), timeoutTask);
-
-            if (completedTask == timeoutTask)
+            if (run.TimedOut)
             {
                 _log.LogInformation("URL extraction timed out");
-                try { proc.Kill(); } catch { /* best effort, nothing to recover */ }
                 return null;
             }
 
-            var output = await outputTask;
-            var error = await errorTask;
-
-            if (proc.ExitCode != 0)
+            if (run.ExitCode != 0)
             {
-                _log.LogError("URL extraction failed: {Error}", error);
+                _log.LogError("URL extraction failed: {Error}", run.Error);
                 return null;
             }
 
-            var urls = output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var urls = run.Output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
             if (videoFormat.IsCombined)
             {
@@ -520,33 +531,11 @@ public class YouTubeService(ILogger<YouTubeService> log)
         // Get URLs
         try
         {
-            var psi = new ProcessStartInfo("yt-dlp")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            psi.ArgumentList.Add("-g");
-            psi.ArgumentList.Add("--no-playlist");
-            psi.ArgumentList.Add("--no-warnings");
-            AddYoutubeWorkaroundArgs(psi);
-            psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add(formatSelector);
-            psi.ArgumentList.Add(youtubeUrl);
-
-            using var proc = Process.Start(psi);
-            if (proc == null)
+            var run = await RunYtDlpAsync(["-g", "--no-playlist", "--no-warnings", "-f", formatSelector, youtubeUrl], 30000);
+            if (run == null || run.ExitCode != 0)
                 return null;
 
-            var output = await proc.StandardOutput.ReadToEndAsync();
-            await proc.WaitForExitAsync();
-
-            if (proc.ExitCode != 0)
-                return null;
-
-            var urls = output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
+            var urls = run.Output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries);
 
             if (result.IsAdaptive && urls.Length >= 2)
             {
@@ -596,42 +585,23 @@ public class YouTubeService(ILogger<YouTubeService> log)
 
         try
         {
-            var psi = new ProcessStartInfo("yt-dlp")
-            {
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            psi.ArgumentList.Add("-g");
-            psi.ArgumentList.Add("--no-playlist");
-            psi.ArgumentList.Add("--no-warnings");
-            AddYoutubeWorkaroundArgs(psi);
-            // Some songs come without an audio-only format (only a few combined ones are offered): then take
-            // the best format with sound; playback drops the picture (-vn).
-            psi.ArgumentList.Add("-f");
-            psi.ArgumentList.Add("bestaudio/best");
-            psi.ArgumentList.Add(youtubeUrl);
-
             _log.LogInformation("Getting audio-only URL for: {Title}", info.Title);
 
-            using var proc = Process.Start(psi);
-            if (proc == null) return null;
+            // Some songs come without an audio-only format (only a few combined ones are offered): then take
+            // the best format with sound; playback drops the picture (-vn).
+            var run = await RunYtDlpAsync(["-g", "--no-playlist", "--no-warnings", "-f", "bestaudio[protocol^=m3u8]/bestaudio/best", youtubeUrl], 30000);
+            if (run == null)
+                return null;
 
-            var stderr = proc.StandardError.ReadToEndAsync();
-            var output = await proc.StandardOutput.ReadToEndAsync();
-            await proc.WaitForExitAsync();
-
-            if (proc.ExitCode != 0)
+            if (run.ExitCode != 0)
             {
-                var err = (await stderr).Trim();
-                _log.LogWarning("yt-dlp could not get an audio URL ({Code}): {Error}", proc.ExitCode,
+                var err = run.TimedOut ? "timed out" : run.Error.Trim();
+                _log.LogWarning("yt-dlp could not get an audio URL ({Code}): {Error}", run.ExitCode,
                     err.Length > 300 ? err[..300] : err);
                 return null;
             }
 
-            var url = output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+            var url = run.Output.Trim().Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
             if (string.IsNullOrEmpty(url)) return null;
 
             result.AudioUrl = url;

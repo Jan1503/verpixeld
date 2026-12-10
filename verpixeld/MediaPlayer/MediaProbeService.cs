@@ -228,7 +228,7 @@ public static class MediaProbeService
             // RTSP over TCP: RTP over UDP rarely gets through NAT or a Docker bridge network
             var transport = videoSource.StartsWith("rtsp", StringComparison.OrdinalIgnoreCase) ? "-rtsp_transport tcp " : "";
             var ffprobeArgs = isUrl
-                ? $"-v error {transport}-timeout 10000000 -select_streams v:0 -show_entries stream=width,height,r_frame_rate,duration -show_entries format=duration -of csv=p=0 \"{videoSource}\""
+                ? $"-v error {transport}{FfmpegCapabilities.ChunkedHttpOptions(videoSource)}-timeout 10000000 -select_streams v:0 -show_entries stream=width,height,r_frame_rate,duration -show_entries format=duration -of csv=p=0 \"{videoSource}\""
                 : $"-v error -select_streams v:0 -show_entries stream=width,height,r_frame_rate,duration -show_entries format=duration -of csv=p=0 \"{videoSource}\"";
 
             Console.WriteLine($"[VIDEO] Probing: {(isUrl ? "network stream" : "local file")}");
@@ -409,7 +409,7 @@ public static class MediaProbeService
         try
         {
             var args =
-                $"-v error -select_streams a -show_entries stream=codec_name,channels:stream_tags=language,title -of json \"{source}\"";
+                $"-v error {FfmpegCapabilities.ChunkedHttpOptions(source)}-select_streams a -show_entries stream=codec_name,channels:stream_tags=language,title -of json \"{source}\"";
             var psi = new ProcessStartInfo("ffprobe", args)
             {
                 RedirectStandardOutput = true,

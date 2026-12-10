@@ -147,7 +147,7 @@ public class MusicSearchService
                 {
                     Url = $"https://music.youtube.com/watch?v={video.Id}",
                     Title = video.Name,
-                    Artist = string.Join(", ", video.Artists.Select(a => a.Name)),
+                    Artist = VideoArtists(video.Artists.Select(a => a.Name)),
                     Id = video.Id,
                     Duration = video.Duration,
                     Type = "video"
@@ -168,6 +168,13 @@ public class MusicSearchService
             }
         }
     }
+
+    // For videos YouTube Music puts the view count among the artists ("Tiësto, 2.3M views"): that is no artist.
+    private static string VideoArtists(IEnumerable<string> names) =>
+        string.Join(", ", names.Where(n => !string.IsNullOrWhiteSpace(n) &&
+                                           !System.Text.RegularExpressions.Regex.IsMatch(n.Trim(),
+                                               @"^[\d.,]+\s*[KMB]?\s*(views|Aufrufe)$",
+                                               System.Text.RegularExpressions.RegexOptions.IgnoreCase)));
 }
 
 public class MusicSearchResult

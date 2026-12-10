@@ -329,7 +329,7 @@ public class VideoPlayer : IDisposable
         _cts = new CancellationTokenSource();
 
         var sourceType = isUrl ? "Network" : "Local";
-        _log.LogInformation("Playing ({SourceType}): {FileName} ({Width}x{Height} @ {Fps:F2}fps, {Duration:mm\\:ss})", sourceType, info.FileName, info.Width, info.Height, info.Fps, info.Duration);
+        _log.LogInformation("Playing ({SourceType}): {FileName} ({Width}x{Height} @ {Fps:F2}fps, {Duration:hh\\:mm\\:ss})", sourceType, info.FileName, info.Width, info.Height, info.Fps, info.Duration);
 
         // Start synchronized video+audio playback
         _playbackTask = PlayVideoWithSyncedAudioAsync(videoSource, canvas, playAudio, TimeSpan.Zero, _cts.Token);
@@ -404,7 +404,7 @@ public class VideoPlayer : IDisposable
 
         _cts = new CancellationTokenSource();
 
-        _log.LogInformation("[AUDIO] Playing: {Value} ({Duration:mm\\:ss})", Path.GetFileName(audioSource), info.Duration);
+        _log.LogInformation("[AUDIO] Playing: {Value} ({Duration:hh\\:mm\\:ss})", Path.GetFileName(audioSource), info.Duration);
 
         // Start audio-only playback
         _playbackTask = PlayAudioOnlyInternalAsync(audioSource, TimeSpan.Zero, _cts.Token);
@@ -425,7 +425,7 @@ public class VideoPlayer : IDisposable
         if (duration > TimeSpan.Zero)
         {
             _duration = duration;
-            _log.LogInformation("Duration set externally: {Duration:mm\\:ss}", duration);
+            _log.LogInformation("Duration set externally: {Duration:hh\\:mm\\:ss}", duration);
         }
     }
 
@@ -509,7 +509,8 @@ public class VideoPlayer : IDisposable
                 : "";
 
             // Network stream options for YouTube
-            var networkOpts = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 ";
+            var networkOpts = "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 " +
+                              FfmpegCapabilities.ChunkedHttpOptions(videoUrl);
 
             // Build FFmpeg command for adaptive stream
             // YouTube adaptive streams: video URL + audio URL combined
@@ -827,9 +828,10 @@ public class VideoPlayer : IDisposable
             var networkOpts = "";
             if (isNetworkStream)
             {
-                networkOpts = "-thread_queue_size 4096 -fflags +igndts ";
+                networkOpts = "-fflags +igndts ";
                 if (audioPath.StartsWith("http", StringComparison.OrdinalIgnoreCase))
-                    networkOpts += "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 ";
+                    networkOpts += "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 " +
+                                   FfmpegCapabilities.ChunkedHttpOptions(audioPath);
             }
 
             // Pace local files at native duration. Without -re, FFmpeg dumps decoded audio as fast as it can.
@@ -1233,15 +1235,16 @@ public class VideoPlayer : IDisposable
                 realtimeFlag = ""; // Don't use -re for network - we'll handle frame timing
 
                 // Key optimizations for network streams:
-                // - thread_queue_size: Large input buffer to absorb network jitter
+                // - (no -thread_queue_size: FFmpeg 8+ allows it only on outputs and refuses the input)
                 // - fflags: nobuffer reduces latency, igndts handles timestamp issues
                 // - threads: Use all CPU cores for decoding
-                networkOpts = "-thread_queue_size 4096 -fflags +igndts -threads 0 ";
+                networkOpts = "-fflags +igndts -threads 0 ";
 
                 if (isHttpStream)
                 {
                     // HTTP-specific: reconnection and larger probing
-                    networkOpts += "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 5M ";
+                    networkOpts += "-reconnect 1 -reconnect_streamed 1 -reconnect_delay_max 5 -probesize 5M " +
+                                   FfmpegCapabilities.ChunkedHttpOptions(videoPath);
                     _log.LogInformation("HTTP stream: HW={UseHwAccel}, fast_bilinear scaling", useHwAccel);
                 }
                 else if (isFtpStream)

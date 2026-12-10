@@ -746,7 +746,13 @@ public class MediaPlayerService : IDisposable
     /// </summary>
     public async Task StopAsync(bool userInitiated = true, bool keepOverlay = false)
     {
-        if (!_isRunning && !_videoPlayer.IsPlaying && _mediaCanvas == null) return;
+        if (!_isRunning && !_videoPlayer.IsPlaying && _mediaCanvas == null)
+        {
+            // A song that ended by itself left its state behind (YouTube info, "YouTube" as the share):
+            // the next film showed that song's thumbnail as its picture (player bar, panels).
+            ClearNowPlaying();
+            return;
+        }
 
         Interlocked.Exchange(ref _userInitiatedStop, userInitiated ? 1 : 0);
         _log.LogInformation("Stopping... (userInitiated={UserInitiated}, keepOverlay={KeepOverlay})", userInitiated, keepOverlay);
@@ -766,6 +772,13 @@ public class MediaPlayerService : IDisposable
         if (!keepOverlay)
             TeardownOwnedOverlay();
 
+        ClearNowPlaying();
+        _log.LogInformation("Stopped");
+    }
+
+    /// <summary>Forgets what was playing; the LastPlayed values stay for replay.</summary>
+    private void ClearNowPlaying()
+    {
         // Save last played before clearing (for restart functionality)
         if (CurrentAudio != null)
         {
@@ -792,7 +805,6 @@ public class MediaPlayerService : IDisposable
         NetworkProtocol = null;
         // NOTE: Don't clear _audioPlaylist or _currentPlaylistIndex
         // This allows skip buttons to work after stop
-        _log.LogInformation("Stopped");
     }
 
     /// <summary>

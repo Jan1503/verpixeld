@@ -305,7 +305,6 @@ public class LayoutStorageManager
                             filter.Parameters = convertedParams;
                         }
 
-                    _log.LogInformation("Found default layout: '{Name}'", layout.Name);
                     return layout;
                 }
             }

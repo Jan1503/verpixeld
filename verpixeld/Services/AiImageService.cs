@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Json;
@@ -185,8 +186,8 @@ public class AiImageService
                 : "";
 
             var fullPrompt = string.IsNullOrWhiteSpace(prompt)
-                ? $"{stylePrompt}Transform this image in the described style."
-                : $"{stylePrompt}{prompt}";
+                ? $"{stylePrompt}Transform this image in the described style.{ShapeHint()}"
+                : $"{stylePrompt}{prompt}{ShapeHint()}";
 
             _log.LogInformation("Editing image: \"{Prompt}\" (style={Style})", prompt, style);
 
@@ -317,13 +318,25 @@ public class AiImageService
 
     private async Task<string> GenerateWithAzureAsync(string prompt, string quality)
     {
+        try
+        {
+            return await GenerateWithAzureOnceAsync(prompt, quality);
+        }
+        catch (SizeRefusedException)
+        {
+            return await GenerateWithAzureOnceAsync(prompt, quality);
+        }
+    }
+
+    private async Task<string> GenerateWithAzureOnceAsync(string prompt, string quality)
+    {
         var url = $"{AzureEndpoint!.TrimEnd('/')}/openai/deployments/{AzureDeployment}/images/generations?api-version={AzureApiVersion}";
 
         var body = new
         {
             prompt,
             n = 1,
-            size = "1024x1024",
+            size = GenSize(AzureDeployment),
             quality = MapQuality(quality),
             output_format = "png"
         };
@@ -337,6 +350,7 @@ public class AiImageService
 
         if (!response.IsSuccessStatusCode)
         {
+            RefuseSizeIf((int)response.StatusCode, responseBody, body.size);
             _log.LogError("Azure: Error {StatusCode}: {ResponseBody}", response.StatusCode, responseBody);
             throw new Exception(AiImageProcessing.FriendlyHttpError((int)response.StatusCode, responseBody, "Azure OpenAI"));
         }
@@ -355,7 +369,7 @@ public class AiImageService
         imageContent.Headers.ContentType = new MediaTypeHeaderValue("image/png");
         content.Add(imageContent, "image", "input.png");
         content.Add(new StringContent(prompt), "prompt");
-        content.Add(new StringContent("1024x1024"), "size");
+        content.Add(new StringContent(GenSize(AzureDeployment)), "size");
         content.Add(new StringContent("1"), "n");
         content.Add(new StringContent("medium"), "quality");
 
@@ -381,6 +395,18 @@ public class AiImageService
 
     private async Task<string> GenerateWithOpenAiAsync(string prompt, string quality)
     {
+        try
+        {
+            return await GenerateWithOpenAiOnceAsync(prompt, quality);
+        }
+        catch (SizeRefusedException)
+        {
+            return await GenerateWithOpenAiOnceAsync(prompt, quality);
+        }
+    }
+
+    private async Task<string> GenerateWithOpenAiOnceAsync(string prompt, string quality)
+    {
         var url = "https://api.openai.com/v1/images/generations";
 
         var bodyObj = new Dictionary<string, object>
@@ -388,7 +414,7 @@ public class AiImageService
             ["prompt"] = prompt,
             ["model"] = OpenAiModel,
             ["n"] = 1,
-            ["size"] = "1024x1024",
+            ["size"] = GenSize(OpenAiModel),
             ["quality"] = MapQuality(quality)
         };
 
@@ -405,6 +431,7 @@ public class AiImageService
 
         if (!response.IsSuccessStatusCode)
         {
+            RefuseSizeIf((int)response.StatusCode, responseBody, (string)bodyObj["size"]);
             _log.LogError("OpenAI: Error {StatusCode}: {ResponseBody}", response.StatusCode, responseBody);
             throw new Exception(AiImageProcessing.FriendlyHttpError((int)response.StatusCode, responseBody, "OpenAI"));
         }
@@ -423,7 +450,7 @@ public class AiImageService
         content.Add(imageContent, "image[]", "input.png");
         content.Add(new StringContent(prompt), "prompt");
         content.Add(new StringContent(OpenAiModel.StartsWith("dall-e") ? "dall-e-2" : OpenAiModel), "model");
-        content.Add(new StringContent("1024x1024"), "size");
+        content.Add(new StringContent(GenSize(OpenAiModel.StartsWith("dall-e") ? "dall-e-2" : OpenAiModel)), "size");
         content.Add(new StringContent("1"), "n");
 
         using var request = new HttpRequestMessage(HttpMethod.Post, url);
@@ -483,13 +510,63 @@ public class AiImageService
     private string BuildPrompt(string userPrompt, string style)
     {
         if (string.IsNullOrEmpty(style) || !StylePresets.TryGetValue(style, out var prefix))
-            return userPrompt;
+            return userPrompt + ShapeHint();
 
         var styledPrefix = prefix
             .Replace("{w}", _displayWidth.ToString())
             .Replace("{h}", _displayHeight.ToString());
 
-        return styledPrefix + userPrompt;
+        return styledPrefix + userPrompt + ShapeHint();
+    }
+
+    /// <summary>
+    ///     The size to ask the model for: the one of its sizes closest to the wall's shape (a wide wall gets a
+    ///     landscape picture, so less of it is cut away). dall-e-2 knows only squares.
+    /// </summary>
+    private string GenSize(string? model)
+    {
+        if (_squareOnly) return "1024x1024";
+        var m = (model ?? "").ToLowerInvariant();
+        var aspect = _displayWidth / (double)Math.Max(1, _displayHeight);
+        if (m.Contains("dall-e-2") || (aspect is > 0.83 and < 1.2)) return "1024x1024";
+        if (m.Contains("dall-e-3")) return aspect >= 1.2 ? "1792x1024" : "1024x1792";
+        return aspect >= 1.2 ? "1536x1024" : "1024x1536";   // gpt-image models
+    }
+
+    private volatile bool _squareOnly;   // the model refused a landscape/portrait size: squares from now on
+
+    private sealed class SizeRefusedException : Exception;
+
+    /// <summary>A 400 about the size of a non-square request: remember it and let the caller ask again, square.</summary>
+    private void RefuseSizeIf(int status, string body, string size)
+    {
+        if (status != 400 || size == "1024x1024" || !body.Contains("size", StringComparison.OrdinalIgnoreCase)) return;
+        _log.LogWarning("The image model refused the size {Size}: square pictures from now on ({Body})", size, body);
+        _squareOnly = true;
+        throw new SizeRefusedException();
+    }
+
+    /// <summary>
+    ///     The picture is cut to the wall's shape at the end: tell the model, so that heads and text stay in the part
+    ///     that is kept. Empty for a roughly square wall.
+    /// </summary>
+    private string ShapeHint()
+    {
+        var aspect = _displayWidth / (double)Math.Max(1, _displayHeight);
+        var wide = aspect >= 1.2;
+        if (!wide && aspect > 0.83) return "";
+        var parts = GenSize(Provider == "azure" ? AzureDeployment : OpenAiModel).Split('x');
+        var picAspect = int.Parse(parts[0]) / (double)int.Parse(parts[1]);
+        var keep = (int)Math.Round(100 * (wide ? picAspect / aspect : aspect / picAspect));
+        var ratio = wide ? aspect.ToString("0.#", CultureInfo.InvariantCulture) + ":1" : "1:" + (1 / aspect).ToString("0.#", CultureInfo.InvariantCulture);
+        return wide
+            ? $"\n\nThe picture is shown on a very wide {_displayWidth}x{_displayHeight} pixel LED wall ({ratio}), and only the " +
+              $"middle horizontal band (about the central {keep}% of the height) is kept. Compose it as a wide panoramic banner: " +
+              "every important subject, whole heads and faces and any text, must fit inside that band, small enough to fit " +
+              "completely; put only plain background above and below it."
+            : $"\n\nThe picture is shown on a tall {_displayWidth}x{_displayHeight} pixel LED wall ({ratio}), and only the middle " +
+              $"vertical band (about the central {keep}% of the width) is kept. Compose it as a tall portrait: every important " +
+              "subject and any text must fit completely inside that band; put only plain background left and right of it.";
     }
 
     #endregion

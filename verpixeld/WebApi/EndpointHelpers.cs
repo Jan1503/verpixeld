@@ -81,8 +81,9 @@ public static class EndpointHelpers
 
         if (width == 0 || height == 0) return;
 
-        using var path = new SKPath();
-        path.AddRect(new SKRect(left, top, left + width, top + height));
+        using var builder = new SKPathBuilder();
+        builder.AddRect(new SKRect(left, top, left + width, top + height), SKPathDirection.Clockwise);
+        using var path = builder.Detach();
 
         var style = filled ? SKPaintStyle.Fill : SKPaintStyle.Stroke;
         canvas.DrawPath(path, color, style, strokeWidth);
@@ -98,8 +99,9 @@ public static class EndpointHelpers
 
         if (width < 2 || height < 2) return;
 
-        using var path = new SKPath();
-        path.AddOval(new SKRect(left, top, left + width, top + height));
+        using var builder = new SKPathBuilder();
+        builder.AddOval(new SKRect(left, top, left + width, top + height), SKPathDirection.Clockwise);
+        using var path = builder.Detach();
 
         var style = filled ? SKPaintStyle.Fill : SKPaintStyle.Stroke;
         canvas.DrawPath(path, color, style, strokeWidth);

@@ -122,7 +122,7 @@ public static class ImageEndpoints
         return data.Length > 8 << 20 ? null : data;
     }
 
-    internal static byte[]? Encode(byte[] encoded, int width, int height, bool cover)
+    internal static byte[]? Encode(byte[] encoded, int width, int height, bool cover, bool enlarge = false)
     {
         using var bmp = SKBitmap.Decode(encoded);
         if (bmp == null || bmp.Width < 1 || bmp.Height < 1) return null;
@@ -140,7 +140,8 @@ public static class ImageEndpoints
         }
         else
         {
-            var scale = Math.Min(1f, Math.Min(width / (float)bmp.Width, height / (float)bmp.Height));
+            var scale = Math.Min(width / (float)bmp.Width, height / (float)bmp.Height);
+            if (!enlarge) scale = Math.Min(1f, scale);
             outW = Math.Max(1, (int)Math.Round(bmp.Width * scale));
             outH = Math.Max(1, (int)Math.Round(bmp.Height * scale));
             srcRect = SKRect.Create(0, 0, bmp.Width, bmp.Height);

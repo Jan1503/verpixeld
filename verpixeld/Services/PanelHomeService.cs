@@ -374,7 +374,7 @@ public sealed class PanelHomeService
         if (index < 0 || index >= cams.Count) return null;
         var cam = cams[index];
         var raw = await _ha.CameraImageAsync(cam, ct);
-        return raw == null ? null : WebApi.ImageEndpoints.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false);
+        return raw == null ? null : WebApi.ImageEndpoints.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false, enlarge: true);
     }
 
     /// <summary>Opens the door, but only while a real ring is recent: a stray request cannot open it.</summary>

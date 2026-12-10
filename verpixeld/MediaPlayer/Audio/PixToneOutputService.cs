@@ -97,7 +97,15 @@ public sealed class PixToneOutputService
         public string Name = "";
         public string Version = "";
         public (int Volume, bool Muted)? Reported;
-        public bool Online => DateTime.UtcNow - LastSeen < TimeSpan.FromSeconds(5);
+        /// <summary>
+        ///     Any packet the board sent to our socket (its feedback ten times a second, keys, the spectrum). A Wi-Fi
+        ///     board can be slow to answer /status (one connection at a time, lost packets) while its sound plays on:
+        ///     these say it is there, so it does not flicker between online and offline.
+        /// </summary>
+        public DateTime LastHeard = DateTime.MinValue;
+
+        public DateTime LastAlive => LastSeen > LastHeard ? LastSeen : LastHeard;
+        public bool Online => DateTime.UtcNow - LastAlive < TimeSpan.FromSeconds(5);
 
         public void Close()
         {
@@ -400,6 +408,10 @@ public sealed class PixToneOutputService
         {
             _shownTitle = title;
             _nextTitle = DateTime.UtcNow.AddSeconds(15);
+            // the sound's sender tells the audio boards; every other panel (e.g. a touch panel) at once too,
+            // not only with the 15 s repeat
+            var audio = AudioHosts.ToHashSet();
+            foreach (var l in _links.Where(l => l.Panel.Enabled && !audio.Contains(l.Host))) SendTitle(l.Host, title);
         }
         _audioStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = _audioStarted;
@@ -513,7 +525,7 @@ public sealed class PixToneOutputService
         }
 
         var lost = links.Where(l => !string.IsNullOrEmpty(l.Panel.Name) &&
-                                    DateTime.UtcNow - l.LastSeen > TimeSpan.FromSeconds(15)).ToList();
+                                    DateTime.UtcNow - l.LastAlive > TimeSpan.FromSeconds(15)).ToList();
         if (lost.Count == 0 || DateTime.UtcNow < _nextSearch) return;
         _nextSearch = DateTime.UtcNow.AddMinutes(1);
         var found = await AudioDiscovery.ScanAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
@@ -562,7 +574,7 @@ public sealed class PixToneOutputService
             link.Panel = panel;
             Save();
         }
-        var wasAway = link.LastSeen != DateTime.MinValue && DateTime.UtcNow - link.LastSeen > TimeSpan.FromSeconds(5);
+        var wasAway = link.LastAlive != DateTime.MinValue && DateTime.UtcNow - link.LastAlive > TimeSpan.FromSeconds(5);
         var restarted = link.LastUptime >= 0 && board.Uptime + 3 < link.LastUptime;
         link.LastUptime = board.Uptime;
         link.LastSeen = DateTime.UtcNow;
@@ -581,7 +593,9 @@ public sealed class PixToneOutputService
                 restarted ? "restarted" : "is back");
             _ = Task.Run(() => ResendShownAsync(link));
         }
-        else if (ReferenceEquals(link, Primary) && DateTime.UtcNow >= _nextTitle && _shownTitle != null)
+        // any panel that answers drives the repeat (not only the main board: when that one is slow or away,
+        // the others waited minutes for a new title)
+        else if (DateTime.UtcNow >= _nextTitle && _shownTitle != null)
         {
             // A lost VTIT costs nothing to repeat; the boards ignore an unchanged title.
             _nextTitle = DateTime.UtcNow.AddSeconds(15);
@@ -1070,7 +1084,7 @@ public sealed class PixToneOutputService
             var local = BoardLocalNow();
             link.Sender.SendControl(PixToneProtocol.ClockPacket(local.Hour, local.Minute, local.Second));
             var sender = link.Sender;
-            _ = Task.Run(() => ListenPanel(sender, link.Host));
+            _ = Task.Run(() => ListenPanel(sender, link));
             _panelKick = true;
         }
         // The picture port comes from the status poll (WatchPanels), never from a request in here: that
@@ -1155,8 +1169,9 @@ public sealed class PixToneOutputService
         }
     }
 
-    private async Task ListenPanel(PixToneSender sender, string host)
+    private async Task ListenPanel(PixToneSender sender, PanelLink link)
     {
+        var host = link.Host;
         byte? lastSeq = null;
         var lastAt = DateTime.MinValue;
         while (true)
@@ -1180,6 +1195,7 @@ public sealed class PixToneOutputService
             {
                 return;
             }
+            link.LastHeard = DateTime.UtcNow;
             if (PixToneProtocol.TryParseSpectrum(d, out var levels))
             {
                 // Several audio panels hear the same sound; the main board's spectrum is the one shown.
@@ -1227,17 +1243,32 @@ public sealed class PixToneOutputService
             try
             {
                 var encoded = await LoadCoverBytes(source).ConfigureAwait(false);
-                if (gen != _coverGen || encoded == null) return;
-                var rgb = ToCoverRgb565(encoded);
-                if (gen != _coverGen || rgb == null) return;
+                if (gen != _coverGen) return;
+                var rgb = encoded == null ? null : ToCoverRgb565(encoded);
+                if (gen != _coverGen) return;
+                if (rgb == null)
+                {
+                    // No picture for the new title (a film without artwork, a lost download): clear the slot,
+                    // or the previous song's cover would stay on the board while the film plays.
+                    ClearCoverIfCurrent(gen);
+                    return;
+                }
                 _shownCover = rgb;
                 foreach (var link in _links.Where(l => l.Panel.Enabled && l.FullScreen)) SendCover(link.Host, rgb);
             }
             catch (Exception ex)
             {
                 _log.LogWarning("cover: {Message}", ex.Message);
+                ClearCoverIfCurrent(gen);
             }
         });
+    }
+
+    private void ClearCoverIfCurrent(int gen)
+    {
+        if (gen != _coverGen) return;
+        _shownCover = null;
+        SendCoverClear();
     }
 
     private static async Task<byte[]?> LoadCoverBytes(string source)
@@ -1289,7 +1320,7 @@ public sealed class PixToneOutputService
                 var cropX = (bmp.Width - side) / 2;
                 var cropY = (bmp.Height - side) / 2;
                 canvas.DrawBitmap(bmp, new SKRect(cropX, cropY, cropX + side, cropY + side),
-                    new SKRect(0, 0, info.Width, info.Height));
+                    new SKRect(0, 0, info.Width, info.Height), SKSamplingOptions.Default, null);
             }
             else
             {
@@ -1297,7 +1328,7 @@ public sealed class PixToneOutputService
                 var scale = Math.Min(info.Width / (float)bmp.Width, info.Height / (float)bmp.Height);
                 var w = bmp.Width * scale;
                 var h = bmp.Height * scale;
-                canvas.DrawBitmap(bmp, new SKRect((info.Width - w) / 2, (info.Height - h) / 2, (info.Width + w) / 2, (info.Height + h) / 2));
+                canvas.DrawBitmap(bmp, new SKRect((info.Width - w) / 2, (info.Height - h) / 2, (info.Width + w) / 2, (info.Height + h) / 2), SKSamplingOptions.Default, null);
             }
         }
         var rgb = new byte[PixToneProtocol.CoverSize * PixToneProtocol.CoverSize * 2];

@@ -105,6 +105,48 @@ public static class FfmpegCapabilities
         }
     }
 
+    private static bool? _httpRequestSize;
+
+    /// <summary>
+    ///     FFmpeg 8.1+ can read an HTTP resource in bounded range requests ("-request_size"). YouTube's video
+    ///     servers now answer 403 to an open request ("Range: bytes=0-"), the way FFmpeg asks by default.
+    /// </summary>
+    public static bool HasHttpRequestSize()
+    {
+        if (_httpRequestSize.HasValue) return _httpRequestSize.Value;
+        try
+        {
+            var psi = new ProcessStartInfo("ffmpeg", "-hide_banner -h protocol=http")
+            {
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            using var proc = Process.Start(psi);
+            if (proc == null) return false;
+            var errTask = proc.StandardError.ReadToEndAsync();
+            var output = proc.StandardOutput.ReadToEnd() + errTask.Result;
+            proc.WaitForExit(5000);
+            _httpRequestSize = output.Contains("request_size");
+            Console.WriteLine(_httpRequestSize.Value
+                ? "[VIDEO] FFmpeg reads YouTube streams in bounded requests (request_size)"
+                : "[VIDEO] FFmpeg has no request_size option: YouTube video streams may be refused (403)");
+            return _httpRequestSize.Value;
+        }
+        catch
+        {
+            _httpRequestSize = false;
+            return false;
+        }
+    }
+
+    /// <summary>Input options for a URL on YouTube's video servers (googlevideo.com), else "".</summary>
+    public static string ChunkedHttpOptions(string? url) =>
+        url != null && url.Contains(".googlevideo.com/", StringComparison.OrdinalIgnoreCase) && HasHttpRequestSize()
+            ? "-request_size 1048576 "
+            : "";
+
     /// <summary>Check if V4L2 M2M hardware decoding is available (Raspberry Pi).</summary>
     public static bool IsHwAccelAvailable()
     {

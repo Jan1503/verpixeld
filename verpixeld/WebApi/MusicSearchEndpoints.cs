@@ -42,9 +42,10 @@ public static class MusicSearchEndpoints
                         album = r.Album,
                         url = r.Url,
                         type = r.Type,
-                        duration = r.Duration.TotalSeconds > 0
-                            ? $"{(int)r.Duration.TotalMinutes}:{r.Duration.Seconds:D2}"
-                            : (string?)null
+                        duration = r.Duration.TotalSeconds <= 0 ? (string?)null
+                            : r.Duration.TotalHours >= 1
+                                ? $"{(int)r.Duration.TotalHours}:{r.Duration.Minutes:D2}:{r.Duration.Seconds:D2}"
+                                : $"{(int)r.Duration.TotalMinutes}:{r.Duration.Seconds:D2}"
                     })
                 });
             }

@@ -11,7 +11,7 @@ RUN apt-get update \
  && rm -rf /var/lib/apt/lists/*
 
 # Pinned source. First image build is slow; later builds hit this layer cache.
-ARG FFMPEG_TAG=n7.1.1
+ARG FFMPEG_TAG=n9.1
 RUN wget -q "https://github.com/FFmpeg/FFmpeg/archive/refs/tags/${FFMPEG_TAG}.tar.gz" -O /tmp/ffmpeg.tar.gz \
  && mkdir -p /tmp/ffmpeg && tar -xzf /tmp/ffmpeg.tar.gz -C /tmp/ffmpeg --strip-components=1 \
  && cd /tmp/ffmpeg \
@@ -67,7 +67,7 @@ RUN apt-get update \
 # passes the date as YTDLP_REFRESH; a cached layer used to keep the version of the first build).
 # YouTube needs a JavaScript runtime for its challenges: Deno (yt-dlp's default, >= 2.3) plus the
 # yt-dlp-ejs scripts from the "default" extra.
-ARG DENO_VERSION=v2.9.8
+ARG DENO_VERSION=v2.9.9
 ARG YTDLP_REFRESH=unset
 RUN echo "yt-dlp refresh: ${YTDLP_REFRESH}" \
  && apt-get update \
