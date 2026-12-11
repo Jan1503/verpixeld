@@ -21,10 +21,12 @@ public sealed class OutputRuntime : IMatrixRenderer, IDisposable
     private IMatrixRenderer _inner = null!;
     private bool _started;
     private bool _outputEnabled = true;
+    private readonly PadInput? _pads;
 
     public OutputRuntime(AppOptions app, MatrixOptions matrix, HdmiOptions hdmi, SpiOptions spi,
-        NetworkOptions network, ImageCorrectionService imageCorrection, ILoggerFactory loggers)
+        NetworkOptions network, ImageCorrectionService imageCorrection, ILoggerFactory loggers, PadInput? pads = null)
     {
+        _pads = pads;
         _loggers = loggers;
         _log = loggers.CreateLogger<OutputRuntime>();
         App = app;
@@ -291,7 +293,7 @@ public sealed class OutputRuntime : IMatrixRenderer, IDisposable
     private NetworkMatrixRenderer CreateNetworkRenderer()
     {
         var size = NetworkWall.Measure(Network.StreamTargets());
-        return new NetworkMatrixRenderer(size.Width, size.Height, Network, _loggers.CreateLogger<NetworkMatrixRenderer>(), ImageCorrection);
+        return new NetworkMatrixRenderer(size.Width, size.Height, Network, _loggers.CreateLogger<NetworkMatrixRenderer>(), ImageCorrection, _pads);
     }
 
     private void PersistMode(string mode)

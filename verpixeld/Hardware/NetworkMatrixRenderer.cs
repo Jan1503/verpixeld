@@ -20,6 +20,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
     private readonly ILogger<NetworkMatrixRenderer> _log;
 
     private readonly NetworkOptions _options;
+    private readonly PadInput? _pads;
     private readonly ImageCorrectionService? _correction;
     private readonly string _seamFile;
     private DateTime _seamStamp = DateTime.MinValue;
@@ -74,9 +75,11 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
     /// </summary>
     public int SeamCalibrateBits => _calibrateBits;
 
-    public NetworkMatrixRenderer(int wallWidth, int wallHeight, NetworkOptions options, ILogger<NetworkMatrixRenderer> log, ImageCorrectionService? correction = null)
+    public NetworkMatrixRenderer(int wallWidth, int wallHeight, NetworkOptions options, ILogger<NetworkMatrixRenderer> log, ImageCorrectionService? correction = null,
+        PadInput? pads = null)
     {
         _log = log;
+        _pads = pads;
         Width = wallWidth;
         Height = wallHeight;
         _options = options;
@@ -176,6 +179,9 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
 
     private IPanelSender NewStreamer(NetworkPanelTarget target) => target.Rgb
         ? new RgbStreamer(target.Host, target.Port, target.PixelWidth, target.PixelHeight, _color)
+        {
+            PadState = (pad, buttons) => _pads?.Publish(target.Host, pad, buttons)
+        }
         : new PanelStreamer(new PanelStreamOptions
     {
         Host = target.Host,

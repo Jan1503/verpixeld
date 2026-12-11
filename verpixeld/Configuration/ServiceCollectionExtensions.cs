@@ -55,7 +55,8 @@ public static class ServiceCollectionExtensions
             var network = configuration.GetSection(NetworkOptions.SectionName).Get<NetworkOptions>() ?? new NetworkOptions();
             ResolveBoundPanel(network);
             var ic = sp.GetRequiredService<ImageCorrectionService>();
-            var runtime = new OutputRuntime(app, matrix, hdmi, spi, network, ic, sp.GetRequiredService<ILoggerFactory>());
+            var runtime = new OutputRuntime(app, matrix, hdmi, spi, network, ic, sp.GetRequiredService<ILoggerFactory>(),
+                sp.GetRequiredService<PadInput>());
             Console.WriteLine("[INIT] Creating matrix renderer...");
             runtime.Start();
             return runtime;
@@ -298,6 +299,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<HealthMonitoringService>();
         services.AddSingleton<FrameBudgetMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<FrameBudgetMonitor>());
+        services.AddSingleton<PadInput>();
+        services.AddHostedService<GamePadService>();
         services.AddSingleton<PulseAudioEventService>();
         services.AddHostedService(sp => sp.GetRequiredService<PulseAudioEventService>());
 

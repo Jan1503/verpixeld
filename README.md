@@ -59,7 +59,8 @@ The canvas engine, extensions and filters live in the sibling [CanvasManagement]
 Whether you want to show the time, display weather information, run animations, stream your camera, play YouTube videos, or create collaborative pixel art – verpixeld provides a unified platform with:
 
 - 🧱 **Several walls, one host** — Every wall has its own layouts, schedule, media player and settings; see [One host, several walls](#-one-host-several-walls)
-- 🍓 **Slim Pi receiver** — A Raspberry Pi with a HUB75 wall becomes a network display with sound and a USB camera: one small program, no .NET
+- 🍓 **Slim Pi receiver** — A Raspberry Pi with a HUB75 wall, an HDMI screen or both becomes a network display with sound, a USB camera and game controllers: one small program, no .NET
+- 🎮 **Controllers at the wall** — Gamepads at the Pi, by cable or Bluetooth, play the games on the wall; two controllers, two players
 - 🖥️ **Beautiful Web Control Panel** — Control everything from any device with a browser
 - 🧩 **Plugin Architecture** — Extend functionality with custom content extensions
 - 🎨 **Real-time Visual Filters** — Apply effects like blur, color correction, and more
@@ -113,6 +114,8 @@ flowchart LR
 | **Little on the Pi** | The receiver needs about 12 MB of memory and a quarter of one Pi 4 core at 30 pictures/s on 384×192 |
 | **Sound at the wall** | Videos, radio and games play on the sound card of the Pi |
 | **Camera at the wall** | A USB camera on the Pi can be a canvas in the Studio. It is off until you switch it on at the receiver, runs only while it is used, and only the host that drives the wall gets the picture |
+| **Games at the wall** | Gamepads at the Pi, by cable or paired over Bluetooth on the receiver's page, play the game on the wall. A second controller is player 2 in games that have one |
+| **HDMI at the wall** | The receiver can show the picture on a TV, sharp and scaled by the display hardware, or 1:1 for the sending card of a large LED wall, with or without HUB75 panels |
 | **Walls do not disturb each other** | Each one is its own process. If one ends, it is started again while the others keep running |
 
 **Add a wall:** install the receiver on the Pi (or connect a panel), open **Settings → Walls**, enter a name and the address. Size, format and sound card are recognised.
@@ -158,6 +161,12 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 ## What's new
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
+
+### 2026-12-11 — Game controllers and HDMI at a Pi receiver
+
+The [receiver](https://github.com/Jan1503/verpixeld-receiver) 1.2 reads gamepads at the Pi, plugged in or paired over Bluetooth on its page, and sends their buttons back to the host that drives the wall. verpixeld presses the keys of the game on that wall, with the same rules as a gamepad in the Studio: A is Space, Start is Enter, the d-pad and left stick are the arrow keys, unless the game binds `PadA`, `PadStart`, ... itself. Several controllers work at once. The first one to press a button is player 1, the next one player 2. A game with two-player controls binds `Pad2A`, `Pad2Left`, ...; a game without them takes every controller as player 1. A controller that falls silent lets go of its buttons, so a lost packet never leaves a key held.
+
+The receiver can also show the picture on the Pi's HDMI port: scaled in whole multiples with sharp pixels on a TV, or one LED per screen pixel for the sending card of a large LED wall. It can do that next to the HUB75 panels or instead of them.
 
 ### 2026-12-11 — Several independent walls on one host
 
