@@ -29,6 +29,7 @@
     <link rel="stylesheet" href="/css/features/network-shares.css">
     <link rel="stylesheet" href="/css/features/audio-output.css">
     <link rel="stylesheet" href="/css/features/favorites.css">
+    <link rel="stylesheet" href="/css/features/walls.css">
     <link rel="stylesheet" href="/css/features/radio.css">
     <link rel="stylesheet" href="/css/features/console-log.css">
     <link rel="stylesheet" href="/css/features/image-upload.css">
@@ -67,6 +68,7 @@
   <div class="container">
     <!-- Header actions -->
     <div class="header-actions">
+      <select id="wall-picker" class="wall-picker" aria-label="Wall" hidden></select>
       <div id="connection-status" class="connection-indicator disconnected" title="Server connection status">
         <span class="connection-dot"></span>
         <span class="connection-text">Connecting...</span>
@@ -2053,6 +2055,29 @@
            ═══════════════════════════════════════════════════════════════════ -->
       <div class="tab-panel" id="tab-settings" role="tabpanel" aria-hidden="true">
 
+        <!-- Walls (the list belongs to the main host and is the same on every wall's page) -->
+        <div class="tab-section collapsible" id="walls-section">
+          <div class="tab-section-header">
+            <h3 class="tab-section-title">
+              <span class="tab-section-title-icon">🧱</span>
+              Walls
+            </h3>
+            <span class="tab-section-collapse-icon">▼</span>
+          </div>
+          <div class="tab-section-body">
+            <p class="settings-hint">
+              Each wall has its own layouts, schedule, night mode, media and settings. Switch between them at the top of the page.
+              To extend this wall instead, add panels under Network.
+            </p>
+            <div id="wall-list"></div>
+            <form class="wall-add" data-submit="add-wall" autocomplete="off">
+              <label>Name <input type="text" id="wall-new-name" class="settings-input" maxlength="40" required placeholder="Hallway"></label>
+              <label>Address of its panel or receiver <input type="text" id="wall-new-host" class="settings-input" maxlength="120" placeholder="192.168.1.60, or empty for a simulation"></label>
+              <button type="submit" class="btn btn-primary">Add wall</button>
+            </form>
+          </div>
+        </div>
+
         <!-- Active output (only one at a time) -->
         <div class="tab-section">
           <div class="tab-section-header">
@@ -2172,7 +2197,7 @@
           </div>
           <div class="tab-section-body">
             <p class="settings-hint" style="margin-bottom: 0.75rem;" id="netcfg-status">
-              Each panel is 256×128. Drag them on the board to place the wall. The same spot clones the picture.
+              Drag the panels on the board to place the wall. The same spot clones the picture.
             </p>
             <div class="settings-grid">
               <div class="settings-group">
@@ -2198,7 +2223,15 @@
                   <button type="button" class="btn btn-small" data-action="add-clone-row">Add panel</button>
                 </div>
               </div>
-              <div class="settings-group">
+              <div class="settings-group rgb-only">
+                <h4 class="settings-group-title">Stream</h4>
+                <p class="settings-hint">
+                  Plain 24-bit RGB; a receiver sets its own pace. Brightness of the LEDs, colour order, panel type and
+                  refresh belong to the receiver and are on its own page:
+                </p>
+                <div id="net-receiver-links" class="net-receiver-links"></div>
+              </div>
+              <div class="settings-group bitplane-only">
                 <h4 class="settings-group-title">Stream</h4>
                 <div class="settings-row">
                   <label for="net-mbps">Pacing (Mbit/s)</label>
@@ -2252,12 +2285,12 @@
               <div id="net-panel-list" class="net-panel-list"></div>
             </div>
 
-            <label class="draw-checkbox-label" style="margin-top: 1rem;" title="Off sends a neutral curve to the panel. The tuned curves stay saved.">
+            <label class="draw-checkbox-label bitplane-only" style="margin-top: 1rem;" title="Off sends a neutral curve to the panel. The tuned curves stay saved.">
               <input type="checkbox" id="seam-enabled" checked data-change="toggle-seam-enabled">
               Seam correction on (off = neutral, curves stay saved)
             </label>
 
-            <details class="settings-disclosure" id="seam-advanced">
+            <details class="settings-disclosure bitplane-only" id="seam-advanced">
               <summary>Seam correction (calibration)</summary>
             <div class="settings-group" style="margin-top: 1rem;">
               <h4 class="settings-group-title">Seam correction</h4>

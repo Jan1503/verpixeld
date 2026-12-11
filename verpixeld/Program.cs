@@ -5,6 +5,7 @@ using verpixeld.Interfaces;
 using verpixeld.Layout;
 using verpixeld.MediaPlayer.Audio;
 using verpixeld.Services;
+using verpixeld.Walls;
 using verpixeld.WebApi;
 
 namespace verpixeld;
@@ -15,6 +16,7 @@ public class Program
 
     public static async Task Main(string[] args)
     {
+        if (WallScope.IsExtra) Console.OutputEncoding = new System.Text.UTF8Encoding(false);   // read by the main host
         ParseCommandLineArgs(args);
         AppPaths.EnsureDirectories();
 
@@ -114,6 +116,9 @@ public class Program
         app.MapGeoEndpoints();
         app.MapPlaylistEndpoints();
         app.MapCanvasRotationEndpoints();
+        app.MapWallEndpoints();
+
+        if (WallScope.IsExtra) StopWithMainHost(lifetime);
 
         app.MapHealthChecks("/health", new HealthCheckOptions
         {
@@ -175,6 +180,7 @@ public class Program
 
             await app.Services.GetRequiredService<StartupService>().ShowIntroAsync();
             await app.Services.GetRequiredService<HostOrchestrator>().StartLocalModeAsync();
+            if (!WallScope.IsExtra) app.Services.GetRequiredService<WallHostService>().StartAll();
             await app.WaitForShutdownAsync(shutdownCts.Token);
         }
         finally
@@ -184,8 +190,20 @@ public class Program
         }
     }
 
+    /// <summary>The main host holds our standard input open; it closes when we should stop or the host is gone.</summary>
+    private static void StopWithMainHost(IHostApplicationLifetime lifetime)
+    {
+        var watch = new Thread(() =>
+        {
+            while (Console.In.ReadLine() != null) { }
+            lifetime.StopApplication();
+        }) { IsBackground = true, Name = "main-host-watch" };
+        watch.Start();
+    }
+
     private static void StopRuntime(IServiceProvider sp)
     {
+        if (!WallScope.IsExtra) TryStop(() => sp.GetRequiredService<WallHostService>().Dispose());
         try
         {
             sp.GetRequiredService<PulseAudioEventService>().StopAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -304,7 +322,16 @@ public class Program
             EnvironmentName = envName
         });
 
-        builder.Configuration
+        if (WallScope.IsExtra)
+            // Its own file only: the image defaults and environment describe the main wall.
+            builder.Configuration
+                .AddJsonFile(AppPaths.AppSettingsOverlay, optional: false, reloadOnChange: false)
+                .AddInMemoryCollection(new Dictionary<string, string?>
+                {
+                    ["WebServer:HttpPort"] = WallScope.Port.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    ["WebServer:EnableHttps"] = "false"
+                });
+        else builder.Configuration
             .AddJsonFile(Path.Combine(contentRoot, "appsettings.json"), optional: false, reloadOnChange: false)
             .AddJsonFile(Path.Combine(contentRoot, $"appsettings.{envName}.json"), optional: true, reloadOnChange: false)
             .AddEnvironmentVariables()

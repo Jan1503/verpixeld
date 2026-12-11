@@ -1,5 +1,7 @@
 # Multi-network-panel notes
 
+> This page is about **one picture across several panels**. Independent walls with their own content are under [One host, several walls](../../README.md#-one-host-several-walls). A Pi with the [receiver](https://github.com/Jan1503/verpixeld-receiver) can be one of the panels; it takes plain RGB in its own size and confirms every picture, so the 256×128 and bit-plane notes below are about the RP2350 panels only.
+
 Saved 2026-08-22 so we do not re-derive this when a second panel exists.
 
 **Placement is implemented** (2026-10-17). Settings → Network lists every panel and shows a board. Drag a tile, or use Side by side / Stack. Each panel keeps a pixel origin (`X`, `Y`). The host composes the bounding box (gaps stay black, overlap is allowed) and sends that panel a 256×128 crop. All origins at (0,0) is still a clone. Saving the layout resizes the compositor live and writes `WallWidth` / `WallHeight` plus `App.DisplayWidth` / `DisplayHeight`. `Network.Host` / `PanelId` stay the first panel.

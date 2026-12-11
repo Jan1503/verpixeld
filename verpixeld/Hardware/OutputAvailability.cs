@@ -1,7 +1,7 @@
 namespace verpixeld.Hardware;
 
 /// <summary>
-///     HDMI, SPI and GPIO need host devices the NAS container does not have.
+///     HDMI, SPI and GPIO need host devices the NAS container does not have. On a Pi they belong to the main wall.
 /// </summary>
 public static class OutputAvailability
 {
@@ -15,5 +15,7 @@ public static class OutputAvailability
     }
 
     public static string ContainerBlockMessage =>
-        "HDMI, SPI and GPIO need the Pi host. In Docker use Network (UDP panel) or Simulation.";
+        Walls.WallScope.IsExtra
+            ? "HDMI, SPI and GPIO belong to the main wall. Extra walls use Network or Simulation."
+            : "HDMI, SPI and GPIO need the Pi host. In Docker use Network (UDP panel) or Simulation.";
 }

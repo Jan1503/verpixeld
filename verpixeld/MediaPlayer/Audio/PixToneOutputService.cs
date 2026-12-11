@@ -453,9 +453,7 @@ public sealed class PixToneOutputService
             {
                 while (await stderr.ReadLineAsync(ct).ConfigureAwait(false) is { } line)
                 {
-                    if (line.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
-                        line.Contains("Failed", StringComparison.OrdinalIgnoreCase))
-                        _log.LogInformation("{Line}", line);
+                    if (FfmpegLog.Line(line) is { } message) _log.LogInformation("{Line}", message);
                 }
             }
             catch { /* process gone */ }

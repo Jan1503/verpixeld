@@ -41,7 +41,7 @@ public static class OutputSettingsEndpoints
             {
                 var body = await ReadObject(ctx);
                 var mode = GetString(body, "mode", output.Mode);
-                if (!OutputAvailability.Allows(mode, AppPaths.RunningInContainer()))
+                if (!OutputAvailability.Allows(mode, AppPaths.NetworkOnly))
                     return ApiResponse.Fail(OutputAvailability.ContainerBlockMessage);
                 var result = output.SetMode(mode);
                 return ApiResponse.Ok(new
@@ -83,7 +83,7 @@ public static class OutputSettingsEndpoints
         {
             try
             {
-                if (AppPaths.RunningInContainer())
+                if (AppPaths.NetworkOnly)
                     return ApiResponse.Fail(OutputAvailability.ContainerBlockMessage);
                 var body = await ReadObject(ctx);
                 var h = output.Hdmi;
@@ -120,7 +120,7 @@ public static class OutputSettingsEndpoints
         {
             try
             {
-                if (AppPaths.RunningInContainer())
+                if (AppPaths.NetworkOnly)
                     return ApiResponse.Fail(OutputAvailability.ContainerBlockMessage);
                 var body = await ReadObject(ctx);
                 var s = output.Spi;
@@ -151,7 +151,7 @@ public static class OutputSettingsEndpoints
         {
             try
             {
-                if (AppPaths.RunningInContainer())
+                if (AppPaths.NetworkOnly)
                     return ApiResponse.Fail(OutputAvailability.ContainerBlockMessage);
                 var body = await ReadObject(ctx);
                 var m = output.Matrix;
@@ -322,8 +322,8 @@ public static class OutputSettingsEndpoints
             outputEnabled = output.OutputEnabled,
             savedMode = string.IsNullOrWhiteSpace(output.App.OutputMode) ? output.Mode : output.App.OutputMode,
             canvas = new { width = output.Width, height = output.Height },
-            inContainer = AppPaths.RunningInContainer(),
-            unavailableModes = AppPaths.RunningInContainer()
+            inContainer = AppPaths.NetworkOnly,
+            unavailableModes = AppPaths.NetworkOnly
                 ? OutputAvailability.HostOnlyModes
                 : Array.Empty<string>(),
             app = new

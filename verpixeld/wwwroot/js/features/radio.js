@@ -376,7 +376,7 @@ async function radioSetTitles(on) {
 }
 
 function radioExport() {
-  window.location.href = '/api/radio/export';
+  window.location.href = window.API_BASE + '/api/radio/export';
 }
 
 async function radioImport(input) {

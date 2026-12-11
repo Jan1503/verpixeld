@@ -891,10 +891,7 @@ public class VideoPlayer : IDisposable
                 {
                     var stderr = ffmpegProc.StandardError;
                     while (await stderr.ReadLineAsync() is { } line)
-                        if (line.Contains("Error", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("Failed", StringComparison.OrdinalIgnoreCase) ||
-                            line.Contains("pulse", StringComparison.OrdinalIgnoreCase))
-                            _log.LogInformation("[FFMPEG] {Line}", line);
+                        if (FfmpegLog.Line(line) is { } message) _log.LogInformation("[FFMPEG] {Line}", message);
                 }
                 catch
                 {
@@ -1385,11 +1382,7 @@ public class VideoPlayer : IDisposable
                     string? line;
                     while ((line = await stderr.ReadLineAsync()) != null)
                     {
-                        if (line.Contains("Error") || line.Contains("error") ||
-                            line.Contains("Failed") || line.Contains("failed") ||
-                            line.Contains("Invalid") || line.Contains("Unable") ||
-                            line.Contains("Connection refused") || line.Contains("pulse"))
-                            _log.LogInformation("[FFMPEG] {Line}", line);
+                        if (FfmpegLog.Line(line) is { } message) _log.LogInformation("[FFMPEG] {Line}", message);
                         // Do not treat FFmpeg progress (`frame=  668 ... bitrate=...`) as HTTP 403/429.
                         if (line.Contains("frame=", StringComparison.Ordinal))
                             continue;

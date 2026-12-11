@@ -5,6 +5,7 @@ using CanvasManagement.Interfaces;
 using verpixeld.Configuration;
 using verpixeld.Interfaces;
 using verpixeld.Layout;
+using verpixeld.Walls;
 
 namespace verpixeld.Services;
 
@@ -18,7 +19,7 @@ public sealed class HaWallDevice : IDisposable
 {
     private readonly ILogger<HaWallDevice> _log;
 
-    public const string TopicPrefix = "verpixeld/wall";
+    public static readonly string TopicPrefix = WallScope.Topic("wall");
 
     private static readonly JsonSerializerOptions MqttJson = new()
     {
@@ -104,7 +105,7 @@ public sealed class HaWallDevice : IDisposable
     {
         // Not exposed: these commands are for another host's wall (they all share the topic).
         if (_disposed || !_ha.Snapshot().ExposeDevice) return;
-        if (!topic.StartsWith(TopicPrefix, StringComparison.OrdinalIgnoreCase)) return;
+        if (!topic.StartsWith(TopicPrefix + "/", StringComparison.OrdinalIgnoreCase)) return;
         var tail = topic[TopicPrefix.Length..].Trim('/');
         if (IsCommandTopic(tail))
             _log.LogInformation("{Tail}: {Value}", tail, TrimForLog(payload));
@@ -251,7 +252,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("notify", "verpixeld_wall", new
         {
             Name = "Wall",
-            UniqueId = "verpixeld_wall_notify",
+            UniqueId = WallScope.HaId("verpixeld_wall_notify"),
             CommandTopic = $"{TopicPrefix}/notify",
             AvailabilityTopic = avail,
             Icon = "mdi:wall",
@@ -261,7 +262,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("text", "verpixeld_toast", new
         {
             Name = "Toast",
-            UniqueId = "verpixeld_wall_toast",
+            UniqueId = WallScope.HaId("verpixeld_wall_toast"),
             CommandTopic = $"{TopicPrefix}/toast/set",
             StateTopic = $"{TopicPrefix}/toast/state",
             Mode = "text",
@@ -274,7 +275,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("sensor", "verpixeld_last_toast", new
         {
             Name = "Last toast",
-            UniqueId = "verpixeld_wall_last_toast",
+            UniqueId = WallScope.HaId("verpixeld_wall_last_toast"),
             StateTopic = $"{TopicPrefix}/last_toast/state",
             JsonAttributesTopic = $"{TopicPrefix}/last_toast/attrs",
             AvailabilityTopic = avail,
@@ -285,7 +286,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("switch", "verpixeld_night_mode", new
         {
             Name = "Night mode schedule",
-            UniqueId = "verpixeld_wall_night_mode",
+            UniqueId = WallScope.HaId("verpixeld_wall_night_mode"),
             CommandTopic = $"{TopicPrefix}/night_mode/set",
             StateTopic = $"{TopicPrefix}/night_mode/state",
             PayloadOn = "ON",
@@ -298,7 +299,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("binary_sensor", "verpixeld_night_active", new
         {
             Name = "Night active",
-            UniqueId = "verpixeld_wall_night_active",
+            UniqueId = WallScope.HaId("verpixeld_wall_night_active"),
             StateTopic = $"{TopicPrefix}/night_active/state",
             PayloadOn = "ON",
             PayloadOff = "OFF",
@@ -310,7 +311,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("select", "verpixeld_layout", new
         {
             Name = "Layout",
-            UniqueId = "verpixeld_wall_layout",
+            UniqueId = WallScope.HaId("verpixeld_wall_layout"),
             CommandTopic = $"{TopicPrefix}/layout/set",
             StateTopic = $"{TopicPrefix}/layout/state",
             Options = options,
@@ -322,7 +323,7 @@ public sealed class HaWallDevice : IDisposable
         await PubConfig("number", "verpixeld_brightness", new
         {
             Name = "Brightness",
-            UniqueId = "verpixeld_wall_brightness",
+            UniqueId = WallScope.HaId("verpixeld_wall_brightness"),
             CommandTopic = $"{TopicPrefix}/brightness/set",
             StateTopic = $"{TopicPrefix}/brightness/state",
             Min = 0,
@@ -356,7 +357,7 @@ public sealed class HaWallDevice : IDisposable
                      ("select", "verpixeld_layout"),
                      ("number", "verpixeld_brightness")
                  })
-            await _ha.PublishMqttAsync($"homeassistant/{component}/{id}/config", "", retain: true);
+            await _ha.PublishMqttAsync($"homeassistant/{component}/{WallScope.HaId(id)}/config", "", retain: true);
         await _ha.PublishMqttAsync($"{TopicPrefix}/availability", "offline", retain: true);
         _published = false;
         _log.LogInformation("discovery removed");
@@ -394,13 +395,13 @@ public sealed class HaWallDevice : IDisposable
     private async Task PubConfig(string component, string objectId, object payload)
     {
         var json = JsonSerializer.Serialize(payload, MqttJson);
-        await _ha.PublishMqttAsync($"homeassistant/{component}/{objectId}/config", json, retain: true);
+        await _ha.PublishMqttAsync($"homeassistant/{component}/{WallScope.HaId(objectId)}/config", json, retain: true);
     }
 
     private object DevicePayload() => new
     {
-        Identifiers = new[] { "verpixeld_wall" },
-        Name = "verpixeld",
+        Identifiers = new[] { WallScope.HaId("verpixeld_wall") },
+        Name = WallScope.DeviceName("verpixeld"),
         Manufacturer = "verpixeld",
         Model = "LED Wall",
         ConfigurationUrl = _configUrl()

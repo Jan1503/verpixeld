@@ -37,7 +37,10 @@ public static class PublicAddress
     {
         if (request.Headers.ContainsKey(ProxyHeader)) return;
         if (!(request.Path == "/" || request.Path.StartsWithSegments("/index.html"))) return;
-        var url = FromRequest(request.Scheme, request.Host.Value);
+        // An extra wall is opened through the main host, which says under which address.
+        var url = Walls.WallScope.IsExtra
+            ? request.Headers[Walls.WallScope.AddressHeader].FirstOrDefault()
+            : FromRequest(request.Scheme, request.Host.Value);
         if (url == null || url == _url) return;
         lock (Gate)
         {

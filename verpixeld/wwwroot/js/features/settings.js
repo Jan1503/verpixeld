@@ -1030,6 +1030,21 @@ function updateNetStatus(panels) {
   }
 }
 
+// Pacing, colour depth, R/B swap and seam correction are for bit-plane panels. A wall of RGB receivers has none
+// of them (.bitplane-only / .rgb-only); on a mixed wall they count for the bit-plane panels.
+function updateReceivers(panels) {
+  const receivers = panels.filter(p => panelInfo(p)?.rgb);
+  document.body.classList.toggle('rgb-wall', receivers.length > 0 && receivers.length === panels.length);
+  document.getElementById('net-receiver-links')?.replaceChildren(...receivers.map(p => {
+    const link = document.createElement('a');
+    link.href = 'http://' + p.host + ':5000/';
+    link.target = '_blank';
+    link.rel = 'noopener';
+    link.textContent = p.host;
+    return link;
+  }));
+}
+
 function syncDisplaySize(w, h) {
   if (!(w > 0) || !(h > 0)) return;
   setValue('app-display-width', w);
@@ -1042,6 +1057,7 @@ function renderLayoutBoard() {
   if (!board || layoutDrag) return;
   const panels = readAllPanels().filter(p => p.host);
   updateNetStatus(panels);
+  updateReceivers(panels);
   if (!panels.length) {
     board.innerHTML = '';
     board.style.width = '';

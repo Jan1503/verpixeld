@@ -1,8 +1,14 @@
 # Audio & Bluetooth Setup (Raspberry Pi)
 
-verpixeld supports audio playback via ALSA or PulseAudio, with optional Bluetooth speaker support. This comprehensive guide covers everything needed to enable audio and Bluetooth on a **fresh Raspberry Pi installation**.
+This guide is for a Raspberry Pi that **runs verpixeld itself** and plays the sound on a Bluetooth speaker.
 
-> **Quick Start**: If you just want basic ALSA audio (no Bluetooth), verpixeld works out of the box. Follow this guide only if you need Bluetooth speaker support.
+You do not need it for:
+
+- **A USB sound card** — works through ALSA without any setup.
+- **A Pi with the [verpixeld receiver](https://github.com/Jan1503/verpixeld-receiver)** — it plays on its USB sound card by itself. It has no Bluetooth output.
+- **Network audio panels** — choose them under Settings → Panels.
+
+> With a HUB75 wall on the GPIO pins the headphone socket of the Pi cannot be used, because the LED library needs the same hardware. `snd_bcm2835` must stay switched off, see [Pi setup](RASPBERRY_PI_SETUP.md#1-prepare-the-system).
 
 ## Table of Contents
 
@@ -54,7 +60,7 @@ ps aux | grep pulseaudio
 ## 1. Prerequisites
 
 - Raspberry Pi 4 (recommended) or Pi 3/3B+
-- Raspberry Pi OS (Bookworm or later recommended)
+- Raspberry Pi OS (Bookworm or Trixie). Trixie desktop images use PipeWire; the steps below are for the Lite image with PulseAudio
 - A Bluetooth speaker in pairing mode
 - Internet connection for package installation
 
@@ -220,21 +226,15 @@ load-module module-udev-detect
 # Load native protocol for local connections
 load-module module-native-protocol-unix auth-anonymous=1
 
+# Always offer an output, even while no speaker is connected
+load-module module-always-sink
+
 # Enable Bluetooth audio
 load-module module-bluetooth-policy
 load-module module-bluetooth-discover
 
-# Allow connections from local network (for debugging)
-load-module module-native-protocol-tcp auth-ip-acl=127.0.0.1;192.168.0.0/16 auth-anonymous=1
-
 # Automatically switch to newly connected sinks
 load-module module-switch-on-connect
-
-# ALSA sink (fallback)
-load-module module-alsa-sink device=hw:0,0
-
-# Set default sink to ALSA initially
-set-default-sink alsa_output.hw_0_0
 EOF
 ```
 
@@ -267,8 +267,7 @@ Create or edit `/etc/dbus-1/system.d/pulseaudio-bluetooth.conf`:
 sudo tee /etc/systemd/system/pulseaudio.service > /dev/null << 'EOF'
 [Unit]
 Description=PulseAudio System-Wide Server
-After=sound.target bluetooth.service
-Requires=sound.target
+After=bluetooth.target
 
 [Service]
 Type=notify
@@ -410,8 +409,8 @@ paplay /usr/share/sounds/alsa/Front_Left.wav 2>/dev/null && echo "PulseAudio wor
 Once everything is configured:
 
 1. **Open the verpixeld web interface**
-2. **Go to the "Media" tab**
-3. **Expand "Audio Output & Bluetooth" section**
+2. **Go to the "Settings" tab**
+3. **Expand the "Audio Output & Bluetooth" section**
 4. You should see:
    - **PulseAudio status:** Connected
    - **Bluetooth status:** On (with Power Off button)
@@ -480,7 +479,7 @@ rfkill list
 sudo rfkill unblock bluetooth
 
 # Still not working? Check if Bluetooth is hard-blocked in firmware
-# Edit /boot/config.txt and ensure this line is NOT present:
+# Edit /boot/firmware/config.txt and ensure this line is NOT present:
 # dtoverlay=disable-bt
 
 # Reboot after changes
@@ -594,7 +593,7 @@ Your FFmpeg doesn't have PulseAudio support compiled in:
 ffmpeg -formats 2>&1 | grep pulse
 
 # If empty, you need to recompile FFmpeg with --enable-libpulse
-# Follow the FFmpeg compilation guide: docs/FFMPEG_SMB.md
+# Follow the FFmpeg guide: FFMPEG_SMB.md
 ```
 
 ### Two PulseAudio instances running (user + system)
@@ -774,12 +773,8 @@ load-module module-native-protocol-unix auth-anonymous=1
 
 **Solutions:**
 
-1. **Disable power management:**
-   ```bash
-   # For built-in Bluetooth
-   sudo hciconfig hci0 noauth
-   
-   # Or in /etc/bluetooth/main.conf:
+1. **Switch the adapter on at every start**, in `/etc/bluetooth/main.conf`:
+   ```ini
    [Policy]
    AutoEnable=true
    ```
@@ -816,15 +811,10 @@ sudo systemctl restart pulseaudio
 On Raspberry Pi, WiFi and Bluetooth share the same chip. WiFi power saving can cause Bluetooth dropouts:
 
 ```bash
-# Disable WiFi power management
-sudo nano /etc/rc.local
-
-# Add before "exit 0":
-/sbin/iwconfig wlan0 power off
-
-# Alternatively, create a udev rule:
-echo 'ACTION=="add", SUBSYSTEM=="net", KERNEL=="wlan0", RUN+="/sbin/iwconfig wlan0 power off"' | \
-  sudo tee /etc/udev/rules.d/70-wifi-powersave.rules
+# NetworkManager: show the name of the connection, then switch power saving off for it
+nmcli connection show
+sudo nmcli connection modify "<name>" 802-11-wireless.powersave 2
+sudo nmcli connection up "<name>"
 ```
 
 **Fix 3: Use a better Bluetooth codec (if supported)**
@@ -935,4 +925,4 @@ If Bluetooth audio still doesn't work after following this guide:
 
 ---
 
-*Last updated: February 2026*
+*Last updated: December 2026*

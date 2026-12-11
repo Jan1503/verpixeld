@@ -28,6 +28,13 @@ public static class WebServerExtensions
             // Allow large file uploads (500MB) for demo videos
             serverOptions.Limits.MaxRequestBodySize = 500 * 1024 * 1024; // 500MB
 
+            if (Walls.WallScope.IsExtra)
+            {
+                // Reached through the main host only.
+                serverOptions.Listen(System.Net.IPAddress.Loopback, httpPort, o => o.Protocols = HttpProtocols.Http1);
+                return;
+            }
+
             // HTTP on specified port (HTTP/1.1 only to avoid warning)
             serverOptions.ListenAnyIP(httpPort, listenOptions => { listenOptions.Protocols = HttpProtocols.Http1; });
             Console.WriteLine($"[SERVER] HTTP enabled on port {httpPort}");

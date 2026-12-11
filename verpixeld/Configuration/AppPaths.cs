@@ -1,3 +1,5 @@
+using verpixeld.Walls;
+
 namespace verpixeld.Configuration;
 
 /// <summary>
@@ -14,14 +16,22 @@ namespace verpixeld.Configuration;
 ///       {Base}/Media/Videos/ — uploaded/local video files
 ///       {Base}/Media/Music/  — uploaded/local music files
 ///       {Base}/Media/Audio/  — uploaded/local audio files
+///       {Base}/Data/Walls/   — extra walls, each with its own Config/ and Data/; media, extensions,
+///                              filters and fonts are shared
 /// </summary>
 public static class AppPaths
 {
     private static readonly string Base = AppContext.BaseDirectory;
 
+    /// <summary>Extra walls of this host (verpixeld.Walls), one folder each.</summary>
+    public static readonly string WallsDir = Path.Combine(Base, "Data", "Walls");
+
+    // Where this process keeps its own settings and data.
+    private static readonly string Home = WallScope.Id is { } wall ? Path.Combine(WallsDir, wall) : Base;
+
     // ── Root directories ──
-    public static readonly string ConfigDir = Path.Combine(Base, "Config");
-    public static readonly string DataDir = Path.Combine(Base, "Data");
+    public static readonly string ConfigDir = Path.Combine(Home, "Config");
+    public static readonly string DataDir = Path.Combine(Home, "Data");
     public static readonly string MediaDir = Path.Combine(Base, "Media");
 
     // ── Config files ──
@@ -60,7 +70,7 @@ public static class AppPaths
     public static string ExtensionsDir => Path.Combine(ContentRoot, "Extensions");
     public static string FiltersDir => Path.Combine(ContentRoot, "Filters");
     public static string FontsDir => Path.Combine(ContentRoot, "Fonts");
-    private static string ContentRoot => RunningInContainer() ? DataDir : Base;
+    private static string ContentRoot => RunningInContainer() ? Path.Combine(Base, "Data") : Base;
 
     // ── Media directories ──
     public static readonly string VideosDir = Path.Combine(MediaDir, "Videos");
@@ -78,6 +88,7 @@ public static class AppPaths
         Directory.CreateDirectory(AiHistoryDir);
         Directory.CreateDirectory(LayoutsDir);
         Directory.CreateDirectory(SchedulesDir);
+        if (WallScope.IsExtra) return;   // the rest is shared and the main host takes care of it
         if (RunningInContainer())
         {
             Directory.CreateDirectory(MediaDir);
@@ -102,6 +113,12 @@ public static class AppPaths
         string.Equals(Environment.GetEnvironmentVariable("DOTNET_RUNNING_IN_CONTAINER"), "true",
             StringComparison.OrdinalIgnoreCase)
         || File.Exists("/.dockerenv");
+
+    /// <summary>
+    ///     True where only network panels can be driven: in a container, and for an extra wall, since the
+    ///     main wall owns the pins, HDMI and SPI of a Pi.
+    /// </summary>
+    public static bool NetworkOnly => RunningInContainer() || WallScope.IsExtra;
 
     /// <summary>
     ///     Older builds wrote seam_correction.json next to the DLL (/app in Docker). Copy into
@@ -193,6 +210,7 @@ public static class AppPaths
             ? fallbackFileName
             : relativeOrAbsolute);
         var inConfig = Path.Combine(ConfigDir, name);
+        if (WallScope.IsExtra) return inConfig;
         var inBase = Path.Combine(Base, name);
         if (File.Exists(inConfig)) return inConfig;
         if (File.Exists(inBase)) return inBase;

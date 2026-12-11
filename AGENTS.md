@@ -5,9 +5,10 @@
 ```
 verpixeld/           this host (web UI, media, outputs, docker/)
 CanvasManagement/    engine, extensions, filters, deploy.ps1
-pixplane/            BGRA → bit-plane UDP (256×128 datagrams)
+pixplane/            BGRA → bit-plane UDP (256×128 datagrams), RGB UDP for verpixeld-receiver
 pixtone/             48 kHz stereo and panel data → UDP for the audio panels
 verpixeld-panel/     RP2350 + W6300 firmware
+verpixeld-receiver/  C++ receiver for a Pi with a HUB75 wall (picture, sound as a PixTone board, USB camera as MJPEG)
 ```
 
 Do not flash firmware unless the user asks. Do not commit `docker/verpixeld-nas.tar`.
@@ -32,8 +33,9 @@ Import `docker/verpixeld-nas.tar` in Portainer (Images → Import), then recreat
 
 ## Display / network wall
 
-- One process, one `CanvasManager`, one `OutputRuntime`.
-- A physical panel is always 256×128 PixPlane. The virtual wall is the bounding box of placed panels; the host crops 256×128 per panel.
+- One process, one `CanvasManager`, one `OutputRuntime`, one wall. Extra walls are extra processes (`Walls/`): `WallHostService` starts them with `VERPIXELD_WALL`, `WallEndpoints` forwards `/wall/{id}/…`, `WallScope` tells a process which wall it is. Take paths from `AppPaths`, never from `AppContext.BaseDirectory`, or walls share a file; Home Assistant ids and topics go through `WallScope.HaId` / `Topic`; in the page use `API_BASE` for every address and `wallKey()` for browser storage that names layouts or canvases.
+- An extra wall reads only its own `Data/Walls/<id>/Config/appsettings.json`, not the image defaults or the environment.
+- An RP2350 panel is 256×128 PixPlane bit-planes; a `verpixeld-receiver` (Pi) takes plain RGB in its own size (`NetworkPanelTarget.Rgb`). The virtual wall is the bounding box of placed panels; the host crops each panel's part.
 - Same origin on every panel = clone. Gaps stay black. Overlap is allowed.
 - `CanvasManager.Resize` can change the composite live. Overlay canvases (MediaPlayer, HA toast, voice, camera, startup) follow the wall. User canvases keep their size — stretch them in Studio.
 - Settings → Network: type IPs (Docker cannot scan), drag tiles or Side by side / Stack. Saving writes `WallWidth`/`WallHeight` and `App.DisplayWidth`/`DisplayHeight`.

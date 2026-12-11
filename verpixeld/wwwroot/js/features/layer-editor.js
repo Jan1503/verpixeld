@@ -2,7 +2,7 @@
    LAYER EDITOR - drag & drop / resize canvases live over the display preview
    ============================================================================ */
 
-import { API_BASE, ICONS } from '../constants.js';
+import { API_BASE, ICONS, wallKey } from '../constants.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
 import { loadCanvasStack } from './canvas-stack.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
@@ -47,7 +47,7 @@ const LE_SYS = ['HaToast', 'VoiceFeedback', 'CameraAlert'];
 const LE_STD = ['Main', 'Header', 'Content', 'Footer', 'Left', 'Right',
   'TopLeft', 'TopRight', 'BottomLeft', 'BottomRight'];
 
-const LE_LOCK_KEY = 'verpixeld.studio.locks';
+const LE_LOCK_KEY = wallKey('verpixeld.studio.locks');
 const LE_HIST_MAX = 50;
 
 function leLoadLocks() {
@@ -714,7 +714,7 @@ function renderInspector() {
         <input type="range" id="le-bright" min="0" max="100" value="${bright}" data-pointerdown="le-appear-start" data-input="le-brightness" data-change="le-appear-commit" data-prop="brightness">
         <span id="le-bright-val" class="le-sel-lbl">${bright}%</span>
       </div>
-      <div class="le-row">
+      <div class="le-row bitplane-only">
         <span class="le-sel-lbl">Panel depth</span>
         <select id="le-bits" title="Network wall only. The panel uses the highest depth of the visible canvases." data-change="le-bits">
           <option value="14" ${(c.panelColorBits ?? 14) !== 8 ? 'selected' : ''}>14-bit (video)</option>
@@ -1857,16 +1857,16 @@ async function contentAddCamera() {
   const name = window.leContent?.name || layerEditor.selected;
   if (!name || LE_SYS.includes(name)) return;
   let devices = [];
-  try { const r = await window.api.get('/api/localcam/devices'); devices = (r.data && r.data.videoDevices) || []; } catch (e) { /* ignore */ }
+  try { const r = await window.api.get('/api/localcam/devices'); devices = r.videoDevices || []; } catch (e) { /* ignore */ }
   document.getElementById('le-cam-modal')?.remove();
-  const devOpts = devices.map(d => `<option value="${String(d.path).replace(/"/g, '&quot;')}">${d.name || d.path}</option>`).join('');
+  const devOpts = devices.map(d => `<option value="${escapeHtml(d.path)}">${escapeHtml(d.name || d.path)}</option>`).join('');
   const fxOpts = LE_CAM_EFFECTS.map(f => `<option value="${f}">${f}</option>`).join('');
   const body = devices.length
     ? `<label class="le-sel-lbl">Camera device</label>
        <select id="le-cam-device" style="width:100%;margin:4px 0 10px;">${devOpts}</select>
        <label class="le-sel-lbl">Effect</label>
        <select id="le-cam-effect" style="width:100%;margin:4px 0 0;">${fxOpts}</select>`
-    : `<p class="le-hint">No USB cameras detected (looking for /dev/video*). Connect a camera, or set device and effects on the Create tab first.</p>`;
+    : `<p class="le-hint">No cameras found. Connect one to the host, or to the wall’s receiver and switch it on at the receiver’s page.</p>`;
   const html = `
   <div class="modal-overlay" id="le-cam-modal" style="z-index:10010;">
     <div class="modal-content" style="max-width:460px;">

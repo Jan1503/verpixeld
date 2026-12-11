@@ -757,3 +757,16 @@
 .settings-disclosure > summary:hover {
   color: var(--color-accent);
 }
+
+/* Controls that only make sense for one kind of network panel (updateReceivers in settings.js) */
+body.rgb-wall .bitplane-only,
+body:not(.rgb-wall) .rgb-only {
+  display: none !important;
+}
+
+.net-receiver-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--spacing-sm);
+  margin-top: var(--spacing-sm);
+}

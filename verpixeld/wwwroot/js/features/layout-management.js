@@ -2,7 +2,7 @@
    LAYOUT MANAGEMENT - Layout Profiles, Canvas Display & Extension Assignment
    ============================================================================ */
 
-import { ICONS } from '../constants.js';
+import { ICONS, wallKey } from '../constants.js';
 import { api } from '../core/api.js';
 import { fetchBrightnessLevels } from './brightness.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
@@ -135,7 +135,7 @@ export async function applyLayout() {
     try {
       await api.post(`/api/layout/apply/${profile}`);
 
-      localStorage.removeItem('activeLayoutName');
+      localStorage.removeItem(wallKey('activeLayoutName'));
 
       toast.success('Scene loaded', `Started from profile ${profile}`);
       await refreshLayoutInfo();

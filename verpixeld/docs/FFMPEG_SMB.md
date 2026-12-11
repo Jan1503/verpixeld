@@ -1,297 +1,80 @@
-# Compiling FFmpeg with PulseAudio & SMB Support on Raspberry Pi
+# FFmpeg with SMB and PulseAudio on a Raspberry Pi
 
-This guide shows how to compile FFmpeg with `libpulse` (PulseAudio) and `libsmbclient` (SMB/CIFS) support. Both are missing from the default Raspberry Pi OS FFmpeg package.
+verpixeld plays network shares directly through FFmpeg (`smb://`), with seeking. The FFmpeg package of Raspberry Pi OS has no SMB support, so it has to be built once. PulseAudio output is needed for [Bluetooth sound](BLUETOOTH_AUDIO_SETUP.md).
 
-## Why Compile FFmpeg?
+Not needed for:
 
-The default FFmpeg package on Raspberry Pi OS lacks PulseAudio output and SMB protocol support. Without these, verpixeld cannot:
+- the **Docker image**, which has FFmpeg 9.1 with both
+- a Pi that only runs the [receiver](https://github.com/Jan1503/verpixeld-receiver); the host does the decoding
 
-- **Route audio through PulseAudio** — Required for Bluetooth speaker output (see [Bluetooth Audio Setup](BLUETOOTH_AUDIO_SETUP.md))
-- **Stream from SMB/CIFS network shares** — Direct playback from NAS devices with full seeking support
+Checked on a Pi 4 with Debian 13 "trixie" and FFmpeg 9.1. Version 8.1 or newer is recommended: YouTube's servers refuse long open requests, and only these versions can ask for pieces (`-request_size`).
 
-## Prerequisites
-
-Install the required build dependencies:
+## Build
 
 ```bash
-# Update package lists
 sudo apt update
+sudo apt install -y build-essential pkg-config nasm curl \
+    libsmbclient-dev libpulse-dev libasound2-dev libssl-dev \
+    libx264-dev libx265-dev libvpx-dev libmp3lame-dev libopus-dev \
+    libvorbis-dev libtheora-dev libass-dev libfreetype-dev
 
-# Install build tools
-sudo apt install -y build-essential git pkg-config
+mkdir -p ~/ffmpeg-9.1 && cd ~/ffmpeg-9.1
+curl -fsSL https://github.com/FFmpeg/FFmpeg/archive/refs/tags/n9.1.tar.gz | tar xz --strip-components=1
 
-# Install FFmpeg dependencies
-sudo apt install -y \
-    libsmbclient-dev \
-    libpulse-dev \
-    libavcodec-dev \
-    libavformat-dev \
-    libavutil-dev \
-    libswscale-dev \
-    libswresample-dev \
-    libavfilter-dev \
-    yasm \
-    nasm \
-    libx264-dev \
-    libx265-dev \
-    libvpx-dev \
-    libfdk-aac-dev \
-    libmp3lame-dev \
-    libopus-dev \
-    libass-dev \
-    libfreetype6-dev \
-    libvorbis-dev \
-    libtheora-dev \
-    libssl-dev \
-    libv4l-dev \
-    libasound2-dev
-```
+./configure --prefix=/usr/local \
+    --enable-gpl --enable-version3 \
+    --enable-libsmbclient --enable-openssl --enable-libpulse \
+    --enable-libx264 --enable-libx265 --enable-libvpx \
+    --enable-libmp3lame --enable-libopus --enable-libvorbis --enable-libtheora \
+    --enable-libass --enable-libfreetype \
+    --disable-doc --disable-ffplay --disable-debug
 
-> **Note:** If `libfdk-aac-dev` is not available, you can remove `--enable-libfdk-aac` from the configure step.
-
-## Download FFmpeg Source
-
-```bash
-# Create a build directory
-mkdir -p ~/ffmpeg_build
-cd ~/ffmpeg_build
-
-# Clone FFmpeg source (use a stable release tag)
-git clone --depth 1 --branch n6.1 https://github.com/FFmpeg/FFmpeg.git ffmpeg
-cd ffmpeg
-```
-
-## Configure and Compile
-
-### Full Configuration (PulseAudio + SMB + Hardware Acceleration)
-
-```bash
-./configure \
-    --prefix=/usr/local \
-    --enable-gpl \
-    --enable-nonfree \
-    --enable-version3 \
-    --enable-libsmbclient \
-    --enable-libpulse \
-    --enable-libx264 \
-    --enable-libx265 \
-    --enable-libvpx \
-    --enable-libfdk-aac \
-    --enable-libmp3lame \
-    --enable-libopus \
-    --enable-libass \
-    --enable-libfreetype \
-    --enable-libvorbis \
-    --enable-libtheora \
-    --enable-openssl \
-    --enable-v4l2-m2m
-```
-
-**Expected output:** Look for these lines near the end:
-
-```text
-Enabled indevs: ...
-Enabled outdevs: ... pulse ...
-...
-libpulse enabled              yes
-libsmbclient enabled          yes
-v4l2_m2m enabled              yes
-```
-
-If you see `ERROR: libpulse not found using pkg-config`, run:
-
-```bash
-sudo apt install libpulse-dev
-```
-
-> **Time estimate:** 45-90 minutes on Raspberry Pi 4
-
-### Build
-
-```bash
-# Compile using all CPU cores
-make -j$(nproc)
-
-# Install
+make -j2
 sudo make install
-
-# Update library cache
 sudo ldconfig
 ```
 
-## Verify Installation
+Expect one to two hours. `make -j4` is faster, but disturbs a wall that is running on the same Pi.
 
-Check that PulseAudio output is enabled (critical for Bluetooth audio):
+`--enable-libsmbclient` needs both `--enable-gpl` and `--enable-version3`. The hardware decoders of the Pi (`v4l2m2m`) are found automatically.
 
-```bash
-ffmpeg -formats 2>&1 | grep pulse
-# Expected: " DE pulse           PulseAudio output"
-```
-
-Check that SMB protocol is enabled:
+## Check
 
 ```bash
-ffmpeg -protocols 2>&1 | grep smb
-# Expected: "smb"
+which ffmpeg                                    # /usr/local/bin/ffmpeg
+ffmpeg -hide_banner -protocols | grep -w smb
+ffmpeg -hide_banner -devices | grep -E "pulse|alsa"
+ffmpeg -hide_banner -decoders | grep h264_v4l2m2m
+ffmpeg -hide_banner -h protocol=http | grep request_size
 ```
 
-Check that hardware decoders are available:
+Every line must print something. Restart verpixeld afterwards: `sudo systemctl restart rgbdisplay`.
+
+Play something from a share:
 
 ```bash
-ffmpeg -decoders 2>&1 | grep -E "h264_v4l2m2m|hevc_v4l2m2m"
-# Expected:
-#  V..... h264_v4l2m2m         V4L2 mem2mem H.264 decoder wrapper (codec h264)
-#  V..... hevc_v4l2m2m         V4L2 mem2mem HEVC decoder wrapper (codec hevc)
+read -rp "User: " U; read -rsp "Password: " P; echo
+ffmpeg -hide_banner -i "smb://$U:$P@server/share/video.mkv" -t 5 -f null -
 ```
 
-## Test SMB Playback
+Special characters in the password must be percent-encoded here. verpixeld does that itself.
 
-Test with ffplay:
+## Update or go back
+
+Keep the old programs before installing a new version:
 
 ```bash
-ffplay "smb://username:password@server/share/path/video.mkv"
+mkdir -p ~/ffmpeg-old && cp /usr/local/bin/ffmpeg /usr/local/bin/ffprobe ~/ffmpeg-old/
 ```
+
+To go back, copy them to `/usr/local/bin/` again. To return to the packaged version, run `sudo make uninstall` in the build folder and `sudo apt install ffmpeg`.
 
 ## Troubleshooting
 
-### "Protocol not found" Error
-
-If FFmpeg still shows "Protocol not found" for smb://:
-
-1. Check libsmbclient is installed:
-   ```bash
-   pkg-config --exists smbclient && echo "Found" || echo "Not found"
-   ```
-
-2. Recompile FFmpeg and look for "libsmbclient" in the configure output:
-   ```
-   External libraries:
-   libsmbclient            ✓
-   ```
-
-### Permission Denied
-
-If you get permission errors accessing shares:
-
-1. Check credentials in the URL are correct
-2. Try mounting the share manually first:
-   ```bash
-   sudo mount -t cifs //server/share /mnt/test -o username=user,password=pass
-   ```
-
-### Slow Performance
-
-1. Ensure hardware acceleration is enabled (check for `-hwaccel auto` in FFmpeg command)
-2. Check network speed: `iperf3 -c <server_ip>`
-3. For very large files, consider mounting the share locally:
-   ```bash
-   sudo mount -t cifs //server/share /mnt/videos -o username=user,password=pass
-   ```
-
-## Keeping System FFmpeg
-
-If you want to keep the system FFmpeg alongside your custom build:
-
-```bash
-# Install to a different prefix
-./configure --prefix=/opt/ffmpeg-smb ...
-
-# Run the custom version explicitly
-/opt/ffmpeg-smb/bin/ffmpeg ...
-```
-
-Or set up alternatives:
-```bash
-sudo update-alternatives --install /usr/bin/ffmpeg ffmpeg /opt/ffmpeg-smb/bin/ffmpeg 100
-```
-
-## Uninstall Custom FFmpeg
-
-If you need to revert to system FFmpeg:
-
-```bash
-cd ~/ffmpeg_build/ffmpeg
-sudo make uninstall
-sudo ldconfig
-
-# Reinstall system FFmpeg
-sudo apt install --reinstall ffmpeg
-```
-
-## Build Script
-
-Here's a complete build script for convenience:
-
-```bash
-#!/bin/bash
-# build_ffmpeg.sh - Build FFmpeg with PulseAudio + SMB support on Raspberry Pi
-
-set -e
-
-echo "=== Installing dependencies ==="
-sudo apt update
-sudo apt install -y \
-    build-essential git pkg-config yasm nasm \
-    libsmbclient-dev libpulse-dev \
-    libx264-dev libx265-dev libvpx-dev \
-    libfdk-aac-dev libmp3lame-dev libopus-dev \
-    libass-dev libfreetype6-dev libvorbis-dev libtheora-dev \
-    libssl-dev libv4l-dev libasound2-dev
-
-echo "=== Downloading FFmpeg ==="
-mkdir -p ~/ffmpeg_build
-cd ~/ffmpeg_build
-rm -rf ffmpeg
-git clone --depth 1 https://git.ffmpeg.org/ffmpeg.git ffmpeg
-cd ffmpeg
-
-echo "=== Configuring FFmpeg ==="
-./configure \
-    --prefix=/usr/local \
-    --enable-gpl \
-    --enable-nonfree \
-    --enable-version3 \
-    --enable-libsmbclient \
-    --enable-libpulse \
-    --enable-libx264 \
-    --enable-libx265 \
-    --enable-libvpx \
-    --enable-libfdk-aac \
-    --enable-libmp3lame \
-    --enable-libopus \
-    --enable-libass \
-    --enable-libfreetype \
-    --enable-libvorbis \
-    --enable-libtheora \
-    --enable-openssl \
-    --enable-v4l2-m2m
-
-echo "=== Building FFmpeg (this takes a while) ==="
-make -j$(nproc)
-
-echo "=== Installing FFmpeg ==="
-sudo make install
-sudo ldconfig
-
-echo "=== Verifying installation ==="
-echo "PulseAudio output support:"
-ffmpeg -formats 2>&1 | grep pulse || echo "PulseAudio NOT FOUND!"
-
-echo ""
-echo "SMB protocol support:"
-ffmpeg -protocols 2>&1 | grep smb || echo "SMB NOT FOUND!"
-
-echo ""
-echo "Hardware decoders:"
-ffmpeg -decoders 2>&1 | grep -E "h264_v4l2m2m|hevc_v4l2m2m"
-
-echo ""
-echo "=== Done! ==="
-echo "Restart verpixeld to use the new FFmpeg."
-```
-
-Save as `build_ffmpeg.sh`, make executable with `chmod +x build_ffmpeg.sh`, and run with `./build_ffmpeg.sh`.
-
----
-
-*Last updated: February 2026*
+| Problem | What to check |
+|---|---|
+| `Protocol not found` | Another FFmpeg is used: `which -a ffmpeg`. The service needs `/usr/local/bin` first in its `PATH`, see [Pi setup](RASPBERRY_PI_SETUP.md#6-service) |
+| `libsmbclient not found` during `configure` | `pkg-config --modversion smbclient`; install `libsmbclient-dev` |
+| `error while loading shared libraries` after a system upgrade | `ldd /usr/local/bin/ffmpeg \| grep "not found"`; a library got a new version, build again |
+| Permission denied | Test user and password with `smbclient -L //server -U user` |
+| Video stutters | Use a network cable, and check the CPU load: without a hardware decoder for its format, a 4K film is too much for a Pi 4 |

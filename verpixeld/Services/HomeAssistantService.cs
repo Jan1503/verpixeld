@@ -199,8 +199,8 @@ public sealed class HomeAssistantService
                 await SendAsync(ws, new { id = IdGetStates, type = "get_states" }, ct);
                 await SendAsync(ws, new { id = IdSubEvents, type = "subscribe_events", event_type = "state_changed" }, ct);
                 await SendAsync(ws, new { id = IdSubPersistent, type = "persistent_notification/subscribe" }, ct);
-                await SendAsync(ws, new { id = IdSubMqtt, type = "mqtt/subscribe", topic = "verpixeld/wall/#" }, ct);
-                await SendAsync(ws, new { id = IdSubMqttAudio, type = "mqtt/subscribe", topic = "verpixeld/audio/#" }, ct);
+                await SendAsync(ws, new { id = IdSubMqtt, type = "mqtt/subscribe", topic = HaWallDevice.TopicPrefix + "/#" }, ct);
+                await SendAsync(ws, new { id = IdSubMqttAudio, type = "mqtt/subscribe", topic = HaAudioDevice.TopicPrefix + "/#" }, ct);
                 _ = WatchMqttSubscribeAsync(ct);
                 // Renamed rooms and moved devices show on the panel without a restart.
                 foreach (var (i, ev) in new[] { "area_registry_updated", "floor_registry_updated", "device_registry_updated",

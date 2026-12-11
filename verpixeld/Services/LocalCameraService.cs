@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text.Json;
 using CanvasManagement;
+using PixPlane;
 using SkiaSharp;
 using verpixeld.Configuration;
 using verpixeld.MediaPlayer;
@@ -88,9 +89,7 @@ public class LocalCameraService : IDisposable
             _cameraCanvas.Show();
 
             var ffmpegArgs = $"-hide_banner -loglevel warning " +
-                             $"-f v4l2 -input_format {InputFormat} " +
-                             $"-framerate {Fps} -video_size {InputResolution} " +
-                             $"-i {VideoDevice} " +
+                             InputArgs(VideoDevice, InputFormat, Fps, InputResolution) +
                              $"-f rawvideo -pix_fmt {FfmpegRawVideo.PixFmt} " +
                              $"-vf \"scale={_width}:{_height}:flags={ScaleFilter}\" " +
                              $"-fps_mode cfr -an pipe:1";
@@ -136,9 +135,7 @@ public class LocalCameraService : IDisposable
             _cameraCanvas = canvas;
 
             var ffmpegArgs = $"-hide_banner -loglevel warning " +
-                             $"-f v4l2 -input_format {InputFormat} " +
-                             $"-framerate {Fps} -video_size {InputResolution} " +
-                             $"-i {dev} " +
+                             InputArgs(dev, InputFormat, Fps, InputResolution) +
                              $"-f rawvideo -pix_fmt {FfmpegRawVideo.PixFmt} " +
                              $"-vf \"scale={w}:{h}:flags={ScaleFilter}\" " +
                              $"-fps_mode cfr -an pipe:1";
@@ -212,8 +209,7 @@ public class LocalCameraService : IDisposable
 
         try
         {
-            var args = $"-f v4l2 -input_format {InputFormat} -video_size {InputResolution} " +
-                       $"-i {VideoDevice} " +
+            var args = InputArgs(VideoDevice, InputFormat, Fps, InputResolution) +
                        $"-frames:v 1 -f rawvideo -pix_fmt {FfmpegRawVideo.PixFmt} " +
                        $"-vf \"scale={_width}:{_height}:flags={ScaleFilter}\" pipe:1";
 
@@ -442,6 +438,28 @@ public class LocalCameraService : IDisposable
     // ═══════════════════════════════════════════════════════════════
     // Device Discovery
     // ═══════════════════════════════════════════════════════════════
+
+    /// <summary>
+    ///     FFmpeg's input options: a device of this computer, or the camera of a wall's receiver (an http address),
+    ///     which sends the same MJPEG over the network.
+    /// </summary>
+    internal static string InputArgs(string device, string format, int fps, string resolution)
+    {
+        if (!device.StartsWith("http://", StringComparison.OrdinalIgnoreCase))
+            return $"-f v4l2 -input_format {format} -framerate {fps} -video_size {resolution} -i {device} ";
+        if (!Uri.TryCreate(device, UriKind.Absolute, out var url)) throw new ArgumentException($"Not a camera address: {device}");
+        var size = resolution.Split('x');
+        return "-f mpjpeg -fflags nobuffer -flags low_delay " +
+               $"-i \"{url.GetLeftPart(UriPartial.Path)}?w={size[0]}&h={size[^1]}&fps={fps}\" ";
+    }
+
+    /// <summary>The cameras at the receivers this wall consists of.</summary>
+    public static async Task<List<DeviceInfo>> ListReceiverCamerasAsync(IEnumerable<NetworkPanelTarget> panels)
+    {
+        var found = await Task.WhenAll(panels.Where(p => p.Rgb).Select(p => PanelDiscovery.QueryStatusAsync(p.Host)));
+        return found.Where(p => p is { Camera.Length: > 0 })
+            .Select(p => new DeviceInfo { Path = $"http://{p!.Host}:{p.WebPort}/camera", Name = $"{p.DisplayName}: {p.Camera}" }).ToList();
+    }
 
     public static List<DeviceInfo> ListVideoDevices()
     {

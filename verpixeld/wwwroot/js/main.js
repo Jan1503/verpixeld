@@ -39,4 +39,5 @@ import './features/ai-art.js';
 import './features/voice-commands.js';
 import './features/live-preview.js';
 import './features/settings.js';
+import './features/walls.js';
 import './core/init.js';

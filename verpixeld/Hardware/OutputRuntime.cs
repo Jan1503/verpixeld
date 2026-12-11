@@ -92,7 +92,7 @@ public sealed class OutputRuntime : IMatrixRenderer, IDisposable
     public void Start()
     {
         if (_started) return;
-        if (Mode == "gpio" && AppPaths.RunningInContainer())
+        if (Mode == "gpio" && AppPaths.NetworkOnly)
         {
             var fallback = string.IsNullOrWhiteSpace(Network.Host) ? "simulation" : "network";
             Console.WriteLine(
@@ -170,7 +170,7 @@ public sealed class OutputRuntime : IMatrixRenderer, IDisposable
     public OutputSwitchResult SetMode(string requested, bool persist = true)
     {
         var mode = NormalizeMode(requested, simulation: false);
-        if (!OutputAvailability.Allows(mode, AppPaths.RunningInContainer()))
+        if (!OutputAvailability.Allows(mode, AppPaths.NetworkOnly))
             return new OutputSwitchResult(false, false, Mode, Mode,
                 OutputAvailability.ContainerBlockMessage);
 

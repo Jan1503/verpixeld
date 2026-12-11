@@ -58,6 +58,8 @@ The canvas engine, extensions and filters live in the sibling [CanvasManagement]
 
 Whether you want to show the time, display weather information, run animations, stream your camera, play YouTube videos, or create collaborative pixel art – verpixeld provides a unified platform with:
 
+- 🧱 **Several walls, one host** — Every wall has its own layouts, schedule, media player and settings; see [One host, several walls](#-one-host-several-walls)
+- 🍓 **Slim Pi receiver** — A Raspberry Pi with a HUB75 wall becomes a network display with sound and a USB camera: one small program, no .NET
 - 🖥️ **Beautiful Web Control Panel** — Control everything from any device with a browser
 - 🧩 **Plugin Architecture** — Extend functionality with custom content extensions
 - 🎨 **Real-time Visual Filters** — Apply effects like blur, color correction, and more
@@ -88,6 +90,37 @@ Whether you want to show the time, display weather information, run animations, 
 
 ---
 
+## 🧱 One host, several walls
+
+One verpixeld, on a NAS for example, can run every wall in the house. Each wall shows its own content. A wall is either a network panel or a Raspberry Pi with HUB75 panels and the slim [verpixeld receiver](https://github.com/Jan1503/verpixeld-receiver).
+
+```mermaid
+flowchart LR
+    UI["Browser<br/>one page, wall picker"] --> HOST
+    HA["Home Assistant"] <--> HOST
+    subgraph HOST["verpixeld host (NAS, PC or Pi)"]
+        W1["Main wall"]
+        W2["Hallway"]
+    end
+    W1 -- picture --> P["Network panels<br/>RP2350, 256×128 each"]
+    W2 -- "picture and sound" --> R["Raspberry Pi receiver<br/>HUB75 wall of any size"]
+    R -- "USB camera" --> W2
+```
+
+| | |
+|---|---|
+| **Own content per wall** | Layouts, schedule, rotation, night mode, media player, image settings and a Home Assistant device of its own |
+| **Little on the Pi** | The receiver needs about 12 MB of memory and a quarter of one Pi 4 core at 30 pictures/s on 384×192 |
+| **Sound at the wall** | Videos, radio and games play on the sound card of the Pi |
+| **Camera at the wall** | A USB camera on the Pi can be a canvas in the Studio. It is off until you switch it on at the receiver, runs only while it is used, and only the host that drives the wall gets the picture |
+| **Walls do not disturb each other** | Each one is its own process. If one ends, it is started again while the others keep running |
+
+**Add a wall:** install the receiver on the Pi (or connect a panel), open **Settings → Walls**, enter a name and the address. Size, format and sound card are recognised.
+
+A Pi can still run verpixeld on its own with `gpio` output. The details are under [What's new](#2026-12-11--several-independent-walls-on-one-host).
+
+---
+
 ## 🔗 Related projects
 
 Local layout (siblings under `RGB-Display/`):
@@ -97,11 +130,11 @@ verpixeld/           this host (web UI, media, outputs)
   docker/            NAS image (Dockerfile, compose, build.ps1)
 CanvasManagement/    canvas engine, extensions, filters, deploy.ps1
 pixplane/            BGRA → bit-plane UDP library
-pixtone/                48 kHz stereo → paced UDP for the audio board
+pixtone/                48 kHz stereo → paced UDP for audio boards and the Pi receiver
 verpixeld-audio/        RP2350 + WM8960 firmware (2.8" and 3.5" front panel), linux/ for the reTerminal
 DesktopStreamer/     DeskCast (Windows capture)
 verpixeld-panel/     RP2350 + W6300 firmware
-verpixeld-receiver/  Pi with a HUB75 wall as a network display (C++)
+verpixeld-receiver/  Pi with a HUB75 wall as a network display with sound and camera (C++)
 ```
 
 | Repo | Role |
@@ -109,7 +142,7 @@ verpixeld-receiver/  Pi with a HUB75 wall as a network display (C++)
 | [verpixeld](https://github.com/Jan1503/verpixeld) | This application |
 | [canvasmanagement](https://github.com/Jan1503/canvasmanagement) | Canvas engine, extensions, filters, `deploy.ps1` |
 | [pixplane](https://github.com/Jan1503/pixplane) | Panel protocol (stream, discovery, `/cmd`) |
-| [verpixeld-receiver](https://github.com/Jan1503/verpixeld-receiver) | Slim Pi program: shows on a HUB75 wall what a verpixeld host sends |
+| [verpixeld-receiver](https://github.com/Jan1503/verpixeld-receiver) | Slim Pi program: shows on a HUB75 wall what a verpixeld host sends, plays its sound, hands on a USB camera |
 | [pixtone](https://github.com/Jan1503/pixtone) | Audio protocol (48 kHz stereo, volume, preview, cover) |
 | [verpixeld-audio](https://github.com/Jan1503/verpixeld-audio) | Audio-board firmware, 2.8" ILI9341 and 3.5" ILI9488; the same board as a Linux service (reTerminal) |
 | [regie-panel](https://github.com/Jan1503/regie-panel) | Regie: 10.1" ESP32-P4 touch panel for the wall, music, home, cameras and the front door |
@@ -125,6 +158,22 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 ## What's new
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
+
+### 2026-12-11 — Several independent walls on one host
+
+Settings → **Walls** adds a second (third …) wall with its own layouts, schedule, rotation, night mode, media player and settings. Give it a name and the address of its panel: an RP2350 panel, or a Raspberry Pi with a HUB75 wall that runs the slim [verpixeld receiver](https://github.com/Jan1503/verpixeld-receiver). Size and format come from the panel. A picker at the top of the page switches between the walls; the page of an extra wall is `/wall/<id>/`, its API `/wall/<id>/api/…`.
+
+Each extra wall is its own verpixeld process, started and watched by the host (about 150 MB without video). It listens on the host itself only, starts again when it ends, and stops with the host. Its files are in `Data/Walls/<id>/`, so a container needs no new volume or port. A new wall starts with copies of the Home Assistant connection, image correction, network shares, AI keys and radio stations; after that nothing is shared except media files, extensions, filters and fonts. Home Assistant gets one device per wall ("verpixeld Hallway"), the names of the first wall stay as they were. Notification toasts are off on a new wall until you turn them on.
+
+To make one big picture out of several panels, stay with Settings → Network.
+
+### 2026-12-11 — Sound and USB camera of a Pi receiver
+
+A Raspberry Pi with the [receiver](https://github.com/Jan1503/verpixeld-receiver) 1.1 brings its sound card and a USB camera along. The sound of the wall comes out there: a new wall uses it right away, an existing one after choosing the receiver as audio output. The camera appears in the camera lists of the Studio and the Create tab once it is switched on at the receiver's page. The Studio's camera dialog also lists local cameras again.
+
+### 2026-12-11 — Text on Home Assistant tiles is no longer cut off
+
+Labels and values that are too wide for their tile now get a narrower bitmap font instead of losing their first and last letters. See [canvasmanagement](https://github.com/Jan1503/canvasmanagement).
 
 ### 2026-12-11 — Panels have their own settings section
 
@@ -329,6 +378,7 @@ Per-canvas control: studio inspector / canvas JSON `panelColorBits`. The type li
 | **Layout Profiles** | Pre-defined layouts: FullScreen, HeaderContent, ThreePanel, SplitView, Dashboard |
 | **Custom Overlays** | Create positioned overlay canvases for notifications, clocks, etc. |
 | **Hot Reload** | Change content and settings without restarting |
+| **Several walls** | Independent walls on one host, each with its own layouts, schedule and player — see [One host, several walls](#-one-host-several-walls) |
 | **Output backends** | `gpio` / `network` / `hdmi` / `spi` / `simulation` — pick in Settings |
 | **Panel discovery** | LAN scan + bind by `PanelId`; identify flash on the wall |
 | **Seam correction** | 9-point 8-bit remap (+ optional gain/lift) for ICND scan-home columns 63/127/191/255 — see [Scan-home seam correction](#scan-home-seam-correction) |
@@ -399,7 +449,7 @@ Automatic brightness management with configurable time ranges (default 22:00–0
 
 ### 📷 Camera Streaming
 
-Stream live video from any device camera to the display with configurable FPS and real-time downsampling.
+Stream live video from any device camera to the display with configurable FPS and real-time downsampling. A USB camera can be connected to the host or to the Pi receiver of a wall.
 
 ### ✏️ Drawing Mode
 
@@ -554,6 +604,7 @@ Live backend log streaming to the web interface:
 
 Comprehensive audio output management:
 
+- **Sound at the wall** — Network audio boards and the sound card of a Pi receiver, over [PixTone](https://github.com/Jan1503/pixtone)
 - **PulseAudio Integration** — Full control over audio routing and volume
 - **Bluetooth Discovery** — Scan, pair, and connect Bluetooth speakers from the web interface
 - **Device Selection** — Switch audio output between ALSA, PulseAudio sinks, and Bluetooth devices
@@ -719,7 +770,8 @@ Depends on the output you use:
 |------|----------|
 | **Network panel** | Panel flashed with [verpixeld-panel](https://github.com/Jan1503/verpixeld-panel), LAN, `OutputMode: "network"` (Pi **or** Docker on a NAS) |
 | **Docker on a NAS** | linux-x64, Portainer/TrueNAS, `docker/build.ps1 -Tar` — network output only; see [Docker on a NAS](#docker-on-a-nas) |
-| **Pi GPIO HUB75** | Raspberry Pi 4 (or 3), HUB75 wall, [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix) built as a sibling |
+| **Pi as receiver** | Raspberry Pi with a HUB75 wall and the [verpixeld receiver](https://github.com/Jan1503/verpixeld-receiver#install); verpixeld runs on another machine |
+| **Pi GPIO HUB75** | Raspberry Pi 4 (or 3) that runs verpixeld itself, HUB75 wall, [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix) |
 | **HDMI wall** | Pi with `/dev/fb0` + sender card, `OutputMode: "hdmi"` |
 | **SPI bridge** | Pi SPI enabled + RP2040 firmware, `OutputMode: "spi"` |
 | **Dev / no hardware** | Any OS, `OutputMode: "simulation"`, Live Preview in Settings |
@@ -728,9 +780,9 @@ Depends on the output you use:
 Common stack:
 
 - .NET 10.0 ASP.NET Core Runtime (framework-dependent publish)
-- FFmpeg (PulseAudio + libsmbclient on the Pi — see [compilation guide](verpixeld/docs/FFMPEG_SMB.md); the Docker image already includes both plus yt-dlp)
+- FFmpeg with SMB support for network shares (on the Pi see the [build guide](verpixeld/docs/FFMPEG_SMB.md); the Docker image already includes it plus yt-dlp)
 - `yt-dlp` (optional, YouTube — install a current binary, not the apt package)
-- Sibling checkouts: `CanvasManagement`, `pixplane`, `pixtone` (and rpi-rgb-led-matrix for GPIO)
+- Sibling checkouts: `CanvasManagement`, `pixplane`, `pixtone`, and rpi-rgb-led-matrix one level up (see step 1)
 
 ### Installation
 
@@ -740,6 +792,8 @@ Common stack:
    git clone https://github.com/Jan1503/canvasmanagement.git CanvasManagement
    git clone https://github.com/Jan1503/pixplane.git
    git clone https://github.com/Jan1503/pixtone.git
+   # The project refers to the C# binding of the LED library here, also for builds without GPIO:
+   git clone https://github.com/hzeller/rpi-rgb-led-matrix.git '../!Repos/rpi-rgb-led-matrix'
    # Copy the template, then edit OutputMode / Network.Host / Matrix size.
    cp verpixeld/verpixeld/appsettings.example.json verpixeld/verpixeld/appsettings.json
    # appsettings.json is gitignored (LAN IPs, cert password, HA token).
@@ -747,17 +801,14 @@ Common stack:
 
 2. **GPIO only — build rpi-rgb-led-matrix** (on the Raspberry Pi)
 
-   The LED hardware driver must be compiled from source. Clone it as a sibling directory and build both the native C library and the C# bindings:
-
    ```bash
-   git clone https://github.com/hzeller/rpi-rgb-led-matrix.git rpi-rgb-led-matrix-master
-   cd rpi-rgb-led-matrix-master
-   make
-   cd bindings/c#
-   dotnet build
+   git clone https://github.com/hzeller/rpi-rgb-led-matrix
+   make -C rpi-rgb-led-matrix/lib
+   mkdir -p ~/verpixeld
+   cp rpi-rgb-led-matrix/lib/librgbmatrix.so.1 ~/verpixeld/
    ```
 
-   After building, copy `lib/librgbmatrix.so.1` next to `verpixeld.dll`. Skip this step for network / HDMI / SPI / simulation.
+   Skip this step for network / HDMI / SPI / simulation.
 
 3. **Build & gather everything** from the **CanvasManagement** folder (bundles the app + all extensions, filters and fonts):
    ```powershell
@@ -769,9 +820,9 @@ Common stack:
 
 4. **Deploy to Raspberry Pi**
    ```bash
-   rsync -av --exclude appsettings.json --exclude Layouts/ --exclude server.pfx \
-     deploy/ pi@raspberrypi:/home/pi/verpixeld/
+   rsync -av --exclude /appsettings.json deploy/ pi@raspberrypi:/home/pi/verpixeld/
    ```
+   Do not add `--delete`: settings, layouts and media are in the same folder on the Pi.
 
 5. **Pick an output** in `appsettings.json` (or later in the web UI):
    ```json
@@ -780,7 +831,7 @@ Common stack:
    ```
    `ColorBits` is the boot default (`8` or `14`) and must match the firmware at startup. After that, verpixeld live-switches the panel to the highest `panelColorBits` of visible canvases (network output only). Empty `PanelId` uses `Network.Host`; a bound id is re-resolved at boot (DHCP-safe).
 
-6. **systemd** — see [Raspberry Pi Setup Guide](verpixeld/docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
+6. **System, runtime and service of the Pi** — see the [Raspberry Pi Setup Guide](verpixeld/docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
 
 7. **Web UI**
    - HTTP: `http://<pi-ip>:5000`
@@ -821,6 +872,10 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
+| `GET` / `POST` | `/api/walls` | Extra walls of this host with state and memory / add one `{name, host}` |
+| `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` (`main` = the first wall) / remove |
+| `POST` | `/api/walls/{id}/restart` | Restart one extra wall |
+| any | `/wall/{id}/api/…` | Every endpoint below, for an extra wall |
 | `GET` | `/api/media/status` | Full media player status (playback, position, metadata, alert state) |
 | `GET` | `/api/media/browse` | Folder listing for Local Media (`path=` relative to the Media root) |
 | `POST` | `/api/media/play/{filename}` | Play a local video file |
@@ -1060,9 +1115,9 @@ The microphone source name (e.g. `alsa_input.usb-Lenovo_Lenovo_510_Camera-...`) 
 
 ## 🔊 Audio & Bluetooth Setup (Raspberry Pi)
 
-verpixeld supports audio playback via ALSA or PulseAudio, with optional Bluetooth speaker support. **Docker on a NAS has no sound card** — video still plays; FFmpeg does not open ALSA.
+verpixeld supports audio playback via ALSA or PulseAudio, with optional Bluetooth speaker support. **Docker on a NAS has no sound card** — the sound goes to network audio panels or to the Pi receiver of a wall.
 
-> **Quick Start (Pi)**: If you just want basic ALSA audio (no Bluetooth), verpixeld works out of the box — no extra setup needed.
+> **Quick Start (Pi)**: A USB sound card works through ALSA without extra setup. The headphone socket cannot be used together with a HUB75 wall on the GPIO pins. A Pi with the [receiver](https://github.com/Jan1503/verpixeld-receiver) plays the sound of its wall by itself.
 
 For Bluetooth speaker support, you need to:
 
@@ -1078,7 +1133,7 @@ Detailed setup guides are in the `docs/` folder:
 |-------|-------------|
 | **[Audio & Bluetooth Setup](verpixeld/docs/BLUETOOTH_AUDIO_SETUP.md)** | Complete step-by-step guide for PulseAudio, Bluetooth pairing, system configuration, and troubleshooting |
 | **[FFmpeg Compilation](verpixeld/docs/FFMPEG_SMB.md)** | Compiling FFmpeg with PulseAudio output and SMB network share support |
-| **[Raspberry Pi Setup](verpixeld/docs/RASPBERRY_PI_SETUP.md)** | General Pi setup: systemd service, HTTPS certificate, web-based reboot |
+| **[Raspberry Pi Setup](verpixeld/docs/RASPBERRY_PI_SETUP.md)** | Pi as host or as receiver, runtime, service, updates, HTTPS certificate, reboot button |
 
 ### Quick Bluetooth Test
 

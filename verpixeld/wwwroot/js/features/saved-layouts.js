@@ -2,7 +2,7 @@
    SAVED LAYOUTS - Layout Persistence and Management
    ============================================================================ */
 
-import { ICONS } from '../constants.js';
+import { ICONS, wallKey } from '../constants.js';
 import { api } from '../core/api.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
@@ -61,7 +61,7 @@ async function displaySavedLayouts(layouts) {
   const html = layouts.map(layout => {
     const modifiedDate = new Date(layout.lastModified).toLocaleString();
     const isDefault = layout.isDefault === true;
-    const isActive = layout.name === localStorage.getItem('activeLayoutName');
+    const isActive = layout.name === localStorage.getItem(wallKey('activeLayoutName'));
 
     return `
   <div class="card ${isActive ? 'card-success' : isDefault ? 'card-info' : ''} card-interactive saved-layout-card${isDefault ? ' is-default' : ''}${isActive ? ' is-active' : ''}">
@@ -264,7 +264,7 @@ export async function loadSavedLayout(layoutName) {
     toast.success('Scene loaded', result.data.message);
 
       // Track the loaded layout name
-      localStorage.setItem('activeLayoutName', layoutName);
+      localStorage.setItem(wallKey('activeLayoutName'), layoutName);
 
       // Refresh all UI
       await refreshLayoutInfo();

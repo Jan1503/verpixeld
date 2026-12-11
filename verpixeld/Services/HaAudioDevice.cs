@@ -1,3 +1,4 @@
+using verpixeld.Walls;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -17,7 +18,7 @@ public sealed class HaAudioDevice : IDisposable
 {
     private readonly ILogger<HaAudioDevice> _log;
 
-    public const string TopicPrefix = "verpixeld/audio";
+    public static readonly string TopicPrefix = WallScope.Topic("audio");
     private const string Off = "(off)";
 
     private static readonly JsonSerializerOptions MqttJson = new()
@@ -208,46 +209,46 @@ public sealed class HaAudioDevice : IDisposable
     {
         var device = new
         {
-            Identifiers = new[] { "verpixeld_audio" },
-            Name = "verpixeld audio",
+            Identifiers = new[] { WallScope.HaId("verpixeld_audio") },
+            Name = WallScope.DeviceName("verpixeld audio"),
             Manufacturer = "verpixeld",
             Model = "Audio board",
             ConfigurationUrl = _configUrl(),
-            ViaDevice = "verpixeld_wall"
+            ViaDevice = WallScope.HaId("verpixeld_wall")
         };
         var avail = $"{TopicPrefix}/availability";
         var options = StationOptions();
         lock (_lock) _stationOptions = options;
 
         async Task Pub(string component, string id, object cfg) =>
-            await _ha.PublishMqttAsync($"homeassistant/{component}/{id}/config", JsonSerializer.Serialize(cfg, MqttJson), retain: true);
+            await _ha.PublishMqttAsync($"homeassistant/{component}/{WallScope.HaId(id)}/config", JsonSerializer.Serialize(cfg, MqttJson), retain: true);
 
         await Pub("number", "verpixeld_audio_volume", new
         {
-            Name = "Volume", UniqueId = "verpixeld_audio_volume", CommandTopic = $"{TopicPrefix}/volume/set",
+            Name = "Volume", UniqueId = WallScope.HaId("verpixeld_audio_volume"), CommandTopic = $"{TopicPrefix}/volume/set",
             StateTopic = $"{TopicPrefix}/volume/state", Min = 0, Max = 100, Step = 1, Mode = "slider",
             UnitOfMeasurement = "%", AvailabilityTopic = avail, Icon = "mdi:volume-high", Device = device
         });
         await Pub("switch", "verpixeld_audio_mute", new
         {
-            Name = "Mute", UniqueId = "verpixeld_audio_mute", CommandTopic = $"{TopicPrefix}/mute/set",
+            Name = "Mute", UniqueId = WallScope.HaId("verpixeld_audio_mute"), CommandTopic = $"{TopicPrefix}/mute/set",
             StateTopic = $"{TopicPrefix}/mute/state", AvailabilityTopic = avail, Icon = "mdi:volume-off", Device = device
         });
         await Pub("sensor", "verpixeld_audio_title", new
         {
-            Name = "Now playing", UniqueId = "verpixeld_audio_title", StateTopic = $"{TopicPrefix}/title/state",
+            Name = "Now playing", UniqueId = WallScope.HaId("verpixeld_audio_title"), StateTopic = $"{TopicPrefix}/title/state",
             JsonAttributesTopic = $"{TopicPrefix}/title/attrs", AvailabilityTopic = avail, Icon = "mdi:music-note",
             Device = device
         });
         await Pub("sensor", "verpixeld_audio_state", new
         {
-            Name = "Playback", UniqueId = "verpixeld_audio_state", StateTopic = $"{TopicPrefix}/state/state",
+            Name = "Playback", UniqueId = WallScope.HaId("verpixeld_audio_state"), StateTopic = $"{TopicPrefix}/state/state",
             DeviceClass = "enum", Options = new[] { "playing", "paused", "stopped" },
             AvailabilityTopic = avail, Icon = "mdi:play-pause", Device = device
         });
         await Pub("select", "verpixeld_audio_station", new
         {
-            Name = "Radio station", UniqueId = "verpixeld_audio_station", CommandTopic = $"{TopicPrefix}/station/set",
+            Name = "Radio station", UniqueId = WallScope.HaId("verpixeld_audio_station"), CommandTopic = $"{TopicPrefix}/station/set",
             StateTopic = $"{TopicPrefix}/station/state", Options = options, AvailabilityTopic = avail,
             Icon = "mdi:radio", Device = device
         });
@@ -261,34 +262,34 @@ public sealed class HaAudioDevice : IDisposable
                  })
             await Pub("button", $"verpixeld_audio_{key}", new
             {
-                Name = name, UniqueId = $"verpixeld_audio_{key}", CommandTopic = $"{TopicPrefix}/{key}/press",
+                Name = name, UniqueId = WallScope.HaId($"verpixeld_audio_{key}"), CommandTopic = $"{TopicPrefix}/{key}/press",
                 AvailabilityTopic = avail, Icon = icon, Device = device
             });
         await Pub("number", "verpixeld_audio_sleep", new
         {
-            Name = "Sleep timer", UniqueId = "verpixeld_audio_sleep", CommandTopic = $"{TopicPrefix}/sleep/set",
+            Name = "Sleep timer", UniqueId = WallScope.HaId("verpixeld_audio_sleep"), CommandTopic = $"{TopicPrefix}/sleep/set",
             StateTopic = $"{TopicPrefix}/sleep/state", Min = 0, Max = 120, Step = 5, Mode = "box",
             UnitOfMeasurement = "min", AvailabilityTopic = avail, Icon = "mdi:sleep", Device = device
         });
         await Pub("switch", "verpixeld_audio_alarm", new
         {
-            Name = "Alarm", UniqueId = "verpixeld_audio_alarm", CommandTopic = $"{TopicPrefix}/alarm/set",
+            Name = "Alarm", UniqueId = WallScope.HaId("verpixeld_audio_alarm"), CommandTopic = $"{TopicPrefix}/alarm/set",
             StateTopic = $"{TopicPrefix}/alarm/state", AvailabilityTopic = avail, Icon = "mdi:alarm", Device = device
         });
         await Pub("sensor", "verpixeld_audio_next_alarm", new
         {
-            Name = "Next alarm", UniqueId = "verpixeld_audio_next_alarm", StateTopic = $"{TopicPrefix}/next_alarm/state",
+            Name = "Next alarm", UniqueId = WallScope.HaId("verpixeld_audio_next_alarm"), StateTopic = $"{TopicPrefix}/next_alarm/state",
             DeviceClass = "timestamp", AvailabilityTopic = avail, Icon = "mdi:alarm-check", Device = device
         });
         await Pub("switch", "verpixeld_audio_wall_spectrum", new
         {
-            Name = "Wall spectrum", UniqueId = "verpixeld_audio_wall_spectrum",
+            Name = "Wall spectrum", UniqueId = WallScope.HaId("verpixeld_audio_wall_spectrum"),
             CommandTopic = $"{TopicPrefix}/wall_spectrum/set", StateTopic = $"{TopicPrefix}/wall_spectrum/state",
             AvailabilityTopic = avail, Icon = "mdi:equalizer", Device = device
         });
         await Pub("binary_sensor", "verpixeld_audio_online", new
         {
-            Name = "Board online", UniqueId = "verpixeld_audio_online", StateTopic = $"{TopicPrefix}/online/state",
+            Name = "Board online", UniqueId = WallScope.HaId("verpixeld_audio_online"), StateTopic = $"{TopicPrefix}/online/state",
             DeviceClass = "connectivity", Device = device
         });
         _published = true;
@@ -299,7 +300,7 @@ public sealed class HaAudioDevice : IDisposable
     private async Task UnpublishAsync()
     {
         foreach (var (component, id) in Entities)
-            await _ha.PublishMqttAsync($"homeassistant/{component}/{id}/config", "", retain: true);
+            await _ha.PublishMqttAsync($"homeassistant/{component}/{WallScope.HaId(id)}/config", "", retain: true);
         await _ha.PublishMqttAsync($"{TopicPrefix}/availability", "offline", retain: true);
         _published = false;
         _log.LogInformation("discovery removed");

@@ -36,6 +36,8 @@ public static class ServiceCollectionExtensions
         LogService logService)
     {
         services.AddSingleton(logService);
+        services.AddSingleton<Walls.WallStore>();
+        services.AddSingleton<Walls.WallHostService>();
 
         services.AddSingleton(sp =>
         {

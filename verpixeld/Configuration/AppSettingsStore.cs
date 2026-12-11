@@ -1,6 +1,8 @@
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using verpixeld.Walls;
+
 namespace verpixeld.Configuration;
 
 /// <summary>
@@ -20,13 +22,15 @@ public static class AppSettingsStore
     public static string BundledPath => AppPaths.AppSettingsBundled;
     public static string OverlayPath => AppPaths.AppSettingsOverlay;
 
-    /// <summary>Where GUI saves go. Config volume in a container; next to the DLL on the Pi.</summary>
+    private static bool UsesOverlay => AppPaths.RunningInContainer() || WallScope.IsExtra;
+
+    /// <summary>Where GUI saves go. Config volume in a container; next to the DLL on the Pi; an extra wall has its own.</summary>
     public static string ConfigPath =>
-        AppPaths.RunningInContainer() ? OverlayPath : BundledPath;
+        UsesOverlay ? OverlayPath : BundledPath;
 
     /// <summary>File used to merge unsent fields (Pi bundled, or overlay once it exists).</summary>
     public static string LoadPath =>
-        AppPaths.RunningInContainer() && File.Exists(OverlayPath) ? OverlayPath : BundledPath;
+        UsesOverlay && File.Exists(OverlayPath) ? OverlayPath : BundledPath;
 
     /// <summary>
     ///     One writer at a time. The web UI and the audio board's volume feedback save from different
@@ -54,7 +58,7 @@ public static class AppSettingsStore
 
     private static JsonNode LoadUnlocked()
     {
-        var path = AppPaths.RunningInContainer()
+        var path = UsesOverlay
             ? (File.Exists(OverlayPath) ? OverlayPath : null)
             : BundledPath;
         if (path == null || !File.Exists(path))

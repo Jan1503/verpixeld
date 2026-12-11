@@ -1,7 +1,6 @@
 # Voice Command Routing Plan
 
-> Saved for future implementation. This extends the current voice-triggered AI image generation
-> to support controlling all display functions via voice commands.
+> Historic plan. Voice commands work this way today; the current description is [Voice Assistant Architecture](../../README.md#voice-assistant-architecture).
 
 ## Architecture: Intent-based Command Routing
 

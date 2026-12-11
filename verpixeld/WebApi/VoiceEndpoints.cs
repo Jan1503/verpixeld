@@ -1,5 +1,6 @@
 using System.Text.Json;
 using verpixeld.Configuration;
+using verpixeld.Hardware;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
@@ -261,9 +262,11 @@ public static class VoiceEndpoints
         });
 
         // List available devices
-        cam.MapGet("/devices", () =>
+        cam.MapGet("/devices", async (OutputRuntime output) =>
         {
             var videoDevices = LocalCameraService.ListVideoDevices();
+            if (output.Mode == "network")
+                videoDevices.InsertRange(0, await LocalCameraService.ListReceiverCamerasAsync(output.Network.StreamTargets()));
             var audioDevices = LocalCameraService.ListAudioDevices();
 
             Log.LogInformation("Found {Count} video, {Count2} audio devices", videoDevices.Count, audioDevices.Count);
