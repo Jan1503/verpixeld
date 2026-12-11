@@ -25,6 +25,13 @@ if (Test-Path $fontSrc) {
     $fonts = Get-ChildItem $fontSrc -Filter *.bdf
     foreach ($f in $fonts) { Copy-Item $f.FullName -Destination $fontOut -Force }
     Write-Host "Copied $($fonts.Count) BDF font(s) from $fontSrc"
+    # Optional Material Design Icons for the Home Assistant tiles, as in deploy.ps1: kept next to the BDF
+    # fonts on this machine only (not in git). Without them the tiles draw their own simpler icons.
+    $mdi = @("materialdesignicons-webfont.ttf", "MaterialDesignIcons.ttf", "mdi.ttf", "mdi-meta.json", "meta.json", "materialdesignicons.json") |
+        ForEach-Object { Join-Path $fontSrc $_ } | Where-Object { Test-Path $_ }
+    foreach ($f in $mdi) { Copy-Item $f -Destination $fontOut -Force }
+    if ($mdi) { Write-Host "Copied the Material Design Icons for the Home Assistant tiles" }
+    else { Write-Host "No Material Design Icons in $fontSrc - Home Assistant tiles use their drawn icons" }
 } else {
     Write-Warning "No BDF source at $fontSrc - LED text will have no fonts."
 }

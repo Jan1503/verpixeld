@@ -35,6 +35,12 @@ public sealed class HomeAssistantService
     private Task? _seedLoop;
     private ClientWebSocket? _ws;
     private int _nextId = 20;
+    private long _lastMessage;   // Environment.TickCount64 of the last message from Home Assistant
+
+    // A connection that died without a close (Home Assistant restarted, a NAT entry expired) stays "open" here
+    // and the values on the wall stand still. A ping every 20 s must be answered; 60 s of silence ends it.
+    private static readonly TimeSpan PingEvery = TimeSpan.FromSeconds(20);
+    private static readonly TimeSpan SilentLimit = TimeSpan.FromSeconds(60);
     private volatile bool _mqttResultSeen;
 
     private const int IdSubRegistry = 6;
@@ -212,7 +218,17 @@ public sealed class HomeAssistantService
                 HomeAssistantBridge.Connected = true;
                 backoffSeconds = 2;
 
-                await ReceiveLoopAsync(ws, ct);
+                using var watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                var keepAlive = KeepAliveAsync(ws, watch.Token);
+                try
+                {
+                    await ReceiveLoopAsync(ws, ct);
+                }
+                finally
+                {
+                    watch.Cancel();
+                    await keepAlive;
+                }
             }
             catch (OperationCanceledException)
             {
@@ -487,12 +503,38 @@ public sealed class HomeAssistantService
         return doc.RootElement.TryGetProperty("type", out var t) && t.GetString() == "auth_ok";
     }
 
+    private async Task KeepAliveAsync(ClientWebSocket ws, CancellationToken ct)
+    {
+        Interlocked.Exchange(ref _lastMessage, Environment.TickCount64);
+        try
+        {
+            while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
+            {
+                await Task.Delay(PingEvery, ct);
+                var silent = TimeSpan.FromMilliseconds(Environment.TickCount64 - Interlocked.Read(ref _lastMessage));
+                if (silent > SilentLimit)
+                {
+                    _log.LogWarning("No answer from Home Assistant for {Seconds:0} s, connecting again", silent.TotalSeconds);
+                    ws.Abort();   // ends the receive loop; the connect loop starts over
+                    return;
+                }
+                await SendAsync(ws, new { id = Interlocked.Increment(ref _nextId), type = "ping" }, ct);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex) when (ex is WebSocketException or InvalidOperationException or ObjectDisposedException)
+        {
+            ws.Abort();
+        }
+    }
+
     private async Task ReceiveLoopAsync(ClientWebSocket ws, CancellationToken ct)
     {
         while (!ct.IsCancellationRequested && ws.State == WebSocketState.Open)
         {
             var message = await ReceiveMessageAsync(ws, ct);
             if (message == null) break;
+            Interlocked.Exchange(ref _lastMessage, Environment.TickCount64);
             HandleMessage(message);
         }
     }
