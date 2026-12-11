@@ -102,7 +102,8 @@ public sealed class HaWallDevice : IDisposable
 
     private void OnMqtt(string topic, string payload)
     {
-        if (_disposed) return;
+        // Not exposed: these commands are for another host's wall (they all share the topic).
+        if (_disposed || !_ha.Snapshot().ExposeDevice) return;
         if (!topic.StartsWith(TopicPrefix, StringComparison.OrdinalIgnoreCase)) return;
         var tail = topic[TopicPrefix.Length..].Trim('/');
         if (IsCommandTopic(tail))

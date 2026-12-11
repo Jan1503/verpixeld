@@ -16,6 +16,8 @@ public class RgbMatrixRenderer : IMatrixRenderer, IDisposable
     private bool _disposed;
     private bool _isInitialized;
     private RGBLedMatrix? _matrix;
+    private bool _rgbUpload;        // the loaded library has no BGRA upload
+    private Color[] _rgb = [];
     private MatrixOptions _config = new();
 
     /// <summary>
@@ -113,9 +115,46 @@ public class RgbMatrixRenderer : IMatrixRenderer, IDisposable
             throw new ArgumentException(
                 $"Bitmap size ({bitmap.Width}x{bitmap.Height}) doesn't match matrix size ({Width}x{Height})");
 
-        // Hand the (already globally corrected) BGRA buffer straight to the native bulk upload.
-        _canvas.SetPixelsBgra(0, 0, bitmap.Width, bitmap.Height, bitmap.GetPixels());
+        Upload(_canvas, bitmap);
         _matrix.SwapOnVsync(_canvas);
+    }
+
+    /// <summary>
+    ///     The (already globally corrected) BGRA buffer goes to the panel library. Our fork takes it as it is;
+    ///     the official hzeller library only has the RGB upload, so the pixels are repacked first.
+    /// </summary>
+    private void Upload(RGBLedCanvas canvas, SKBitmap bitmap)
+    {
+        if (!_rgbUpload)
+        {
+            try
+            {
+                canvas.SetPixelsBgra(0, 0, bitmap.Width, bitmap.Height, bitmap.GetPixels());
+                return;
+            }
+            catch (EntryPointNotFoundException)
+            {
+                _log.LogInformation("Official librgbmatrix without BGRA upload: using the RGB upload");
+                _rgbUpload = true;
+            }
+        }
+
+        var count = bitmap.Width * bitmap.Height;
+        if (_rgb.Length != count) _rgb = new Color[count];
+        PackRgb(bitmap.GetPixelSpan(), bitmap.RowBytes, bitmap.Width, bitmap.Height, _rgb);
+        canvas.SetPixels(0, 0, bitmap.Width, bitmap.Height, _rgb);
+    }
+
+    /// <summary>BGRA rows (with any stride) to tightly packed RGB.</summary>
+    internal static void PackRgb(ReadOnlySpan<byte> bgra, int stride, int width, int height, Span<Color> rgb)
+    {
+        for (var y = 0; y < height; y++)
+        {
+            var row = bgra.Slice(y * stride, width * 4);
+            var line = rgb.Slice(y * width, width);
+            for (var x = 0; x < line.Length; x++)
+                line[x] = new Color(row[x * 4 + 2], row[x * 4 + 1], row[x * 4]);
+        }
     }
 
     /// <summary>

@@ -121,7 +121,8 @@ public sealed class HaAudioDevice : IDisposable
 
     private void OnMqtt(string topic, string payload)
     {
-        if (_disposed || !topic.StartsWith(TopicPrefix + "/", StringComparison.OrdinalIgnoreCase)) return;
+        // Not exposed: these commands are for another host's board (they all share the topic).
+        if (_disposed || !Exposed || !topic.StartsWith(TopicPrefix + "/", StringComparison.OrdinalIgnoreCase)) return;
         var tail = topic[(TopicPrefix.Length + 1)..];
         if (!tail.EndsWith("/set", StringComparison.OrdinalIgnoreCase) &&
             !tail.EndsWith("/press", StringComparison.OrdinalIgnoreCase)) return;
