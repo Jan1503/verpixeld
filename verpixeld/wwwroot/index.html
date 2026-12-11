@@ -2729,72 +2729,38 @@
           </div>
         </div>
         
-        <!-- Audio Output & Bluetooth -->
-        <div class="tab-section collapsible collapsed" id="settings-audio">
+        <!-- Panels: screens and speakers that verpixeld feeds -->
+        <div class="tab-section collapsible collapsed" id="settings-panels">
           <div class="tab-section-header">
             <h3 class="tab-section-title">
-              <span class="tab-section-title-icon">🔊</span>
-              Audio Output & Bluetooth
+              <span class="tab-section-title-icon">🖥️</span>
+              Panels
+              <span class="badge badge-small" id="panels-count" style="margin-left: 0.5rem;"></span>
             </h3>
             <div class="tab-section-actions">
-              <button class="btn btn-small btn-secondary" data-action="scan-pix-tone">Scan audio boards</button>
-              <button class="btn btn-small btn-secondary" data-action="refresh-audio-status">Refresh</button>
+              <button class="btn btn-small btn-secondary" data-action="scan-pix-tone">Scan</button>
             </div>
             <span class="tab-section-collapse-icon">▼</span>
           </div>
           <div class="tab-section-body">
-            <!-- System Status -->
-            <div class="audio-system-status" id="audio-system-status">
-              <div class="audio-status-loading">Loading audio system status...</div>
-            </div>
-            
-            <!-- Audio Output Selector -->
-            <div class="audio-output-section" id="audio-output-section" style="display: none;">
-              <h4 class="audio-section-title">📢 Audio Output</h4>
-              <div class="audio-output-list" id="audio-output-list">
-                <!-- Audio sinks will be populated here -->
+            <div id="pixtone-panels" class="panel-cards"></div>
+            <div class="panel-add">
+              <div class="settings-inline">
+                <input id="pixtone-host" class="settings-input" type="text" inputmode="decimal" placeholder="Address of a board, e.g. 192.168.1.50" autocomplete="off" aria-label="Board address">
+                <button class="btn btn-small btn-primary" type="button" data-action="add-pix-tone-panel">Add</button>
               </div>
-              <div class="settings-grid audio-board-form">
+              <span class="settings-hint">Scan only reaches a /24 that this host owns. On another network, type the address shown on the board.</span>
+            </div>
+            <div class="settings-grid audio-board-form">
                 <div class="settings-group">
-                  <h4 class="settings-group-title">Board</h4>
-                  <div class="settings-row">
-                    <label for="pixtone-host">Address</label>
-                    <div class="settings-inline">
-                      <input id="pixtone-host" class="settings-input" type="text" inputmode="decimal" placeholder="192.168.10.225" autocomplete="off">
-                      <button class="btn btn-small btn-primary" type="button" data-action="use-pix-tone-host">Use for sound</button>
-                      <button class="btn btn-small btn-secondary" type="button" data-action="add-pix-tone-panel">Add as panel</button>
-                    </div>
-                    <span class="settings-hint">Shown on the display. The page is <code>http://&lt;ip&gt;:5000/</code>. "Add as panel": a remote with cover and wall picture, without sound.</span>
-                  </div>
-                  <div class="settings-row">
-                    <label for="pixtone-volume">Volume</label>
-                    <div class="settings-inline">
-                      <input id="pixtone-volume" type="range" min="0" max="100" value="70" data-input="set-board-volume">
-                      <span id="pixtone-volume-label" class="pixtone-volume-label">70%</span>
-                    </div>
-                  </div>
-                  <div class="settings-row">
-                    <label for="pixtone-mute">Mute</label>
-                    <label class="toggle-switch">
-                      <input id="pixtone-mute" type="checkbox" data-change="toggle-board-mute">
-                      <span class="toggle-slider"></span>
-                    </label>
-                  </div>
-                </div>
-                <div class="settings-group">
-                  <h4 class="settings-group-title">Panels</h4>
-                  <div id="pixtone-panels" class="pixtone-panels"></div>
-                  <span class="settings-hint">Every panel that is on shows play state, lists, cover and the wall image, and its keys work. Sound: the panels that play it (several only in different rooms). Width: 160 for the 2.8", 480 for the 3.5". Dim with wall: the panel's screen follows the wall brightness and night mode, scaled by its own slider.</span>
-                </div>
-                <div class="settings-group">
-                  <h4 class="settings-group-title">Idle screen</h4>
+                  <h4 class="settings-group-title">Wall picture</h4>
                   <div class="settings-row">
                     <label for="pixtone-wall">Wall image</label>
                     <label class="toggle-switch">
                       <input id="pixtone-wall" type="checkbox" data-change="set-wall-preview">
                       <span class="toggle-slider"></span>
                     </label>
-                    <span class="settings-hint">Preview on the board while audio is playing.</span>
+                    <span class="settings-hint">Preview on the panels while audio is playing.</span>
                   </div>
                   <div class="settings-row">
                     <label for="pixtone-fps">Frame rate</label>
@@ -2816,8 +2782,54 @@
                     <span class="settings-hint">Shows the middle of the wall twice as large. 3.5" panel and reTerminal; the 2.8" ignores it.</span>
                   </div>
                 </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Audio Output & Bluetooth -->
+        <div class="tab-section collapsible collapsed" id="settings-audio">
+          <div class="tab-section-header">
+            <h3 class="tab-section-title">
+              <span class="tab-section-title-icon">🔊</span>
+              Audio Output &amp; Bluetooth
+            </h3>
+            <div class="tab-section-actions">
+              <button class="btn btn-small btn-secondary" data-action="refresh-audio-status">Refresh</button>
+            </div>
+            <span class="tab-section-collapse-icon">▼</span>
+          </div>
+          <div class="tab-section-body">
+            <!-- System Status -->
+            <div class="audio-system-status" id="audio-system-status">
+              <div class="audio-status-loading">Loading audio system status...</div>
+            </div>
+            
+            <!-- Audio Output Selector -->
+            <div class="audio-output-section" id="audio-output-section" style="display: none;">
+              <h4 class="audio-section-title">📢 Audio Output</h4>
+              <div class="audio-output-list" id="audio-output-list">
+                <!-- Audio sinks will be populated here -->
               </div>
-              <p class="settings-hint" style="margin-top: 0.75rem;">Scan only reaches a /24 that this container owns. On another network, type the address from the display.</p>
+              <div class="settings-grid audio-board-form">
+                <div class="settings-group">
+                  <h4 class="settings-group-title">Panel sound</h4>
+                  <p class="settings-hint" id="pixtone-sound-on">No panel plays the sound.</p>
+                  <div class="settings-row">
+                    <label for="pixtone-volume">Volume</label>
+                    <div class="settings-inline">
+                      <input id="pixtone-volume" type="range" min="0" max="100" value="70" data-input="set-board-volume">
+                      <span id="pixtone-volume-label" class="pixtone-volume-label">70%</span>
+                    </div>
+                  </div>
+                  <div class="settings-row">
+                    <label for="pixtone-mute">Mute</label>
+                    <label class="toggle-switch">
+                      <input id="pixtone-mute" type="checkbox" data-change="toggle-board-mute">
+                      <span class="toggle-slider"></span>
+                    </label>
+                  </div>
+                </div>
+              </div>
             </div>
             
             <!-- Bluetooth Devices -->

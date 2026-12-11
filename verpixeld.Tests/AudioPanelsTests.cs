@@ -34,7 +34,7 @@ public class AudioPanelsTests
         var p = Assert.Single(panels);
         Assert.False(p.Enabled);
         Assert.False(p.Audio);
-        Assert.Equal(480, p.PreviewWidth);
+        Assert.Equal(0, p.PreviewWidth);
     }
 
     [Fact]
@@ -91,5 +91,25 @@ public class AudioPanelsTests
         Assert.Equal(gotA[1], gotB[1]);
         Assert.NotEqual(gotA[0], gotA[1]); // sequence numbers move on
         Assert.Equal(0, b.Available);
+    }
+    [Theory]
+    [InlineData("{\"kind\":\"verpixeld-audio\",\"board\":\"p4\",\"ver\":\"p4-0.2.0\",\"wifi\":\"10.0.0.5\",\"rssi\":-42,\"lan\":\"\"}", "p4", "wifi", -42)]
+    [InlineData("{\"kind\":\"verpixeld-audio\",\"ver\":\"35-5.8\",\"link\":1,\"spd\":100}", "", "lan", 0)]
+    [InlineData("{\"kind\":\"verpixeld-audio\",\"board\":\"linux\",\"rssi\":-61,\"wifi\":\"10.0.0.5\"}", "linux", "wifi", -61)]
+    [InlineData("{\"kind\":\"verpixeld-audio\",\"board\":\"linux\"}", "linux", "", 0)]
+    public void Status_tells_board_and_link(string json, string board, string link, int rssi)
+    {
+        Assert.True(AudioDiscovery.TryParseStatusJson(json, "10.0.0.5", "http", out var b));
+        Assert.Equal(board, b.Board);
+        Assert.Equal(link, b.Link);
+        Assert.Equal(rssi, b.Rssi);
+    }
+
+    [Fact]
+    public void Width_zero_stays_automatic()
+    {
+        Assert.Equal(0, AudioPanel.NormalizeSetting(0));
+        Assert.Equal(160, AudioPanel.NormalizeSetting(100));
+        Assert.Equal(480, AudioPanel.NormalizeSetting(999));
     }
 }

@@ -96,6 +96,23 @@ public sealed class PixToneOutputService
         public int LatencyMs;
         public string Name = "";
         public string Version = "";
+        public string Board = "";
+        public string Link = "";
+        public int Rssi;
+        public int WebPort = PixToneProtocol.WebPort;
+
+        /// <summary>What the board is, from /status: see <see cref="AudioPanelStatus" />.</summary>
+        public string Type =>
+            Screen < 2 ? "speaker"
+            : Board == "p4" ? "p4"
+            : Board == "linux" ? "reterminal"
+            : Version.StartsWith("28-", StringComparison.Ordinal) ? "rp28"
+            : Version.StartsWith("35-", StringComparison.Ordinal) ? "rp35"
+            : "panel";
+
+        /// <summary>The RGB565 picture width in use: the setting, or what fits the board.</summary>
+        public int Width => Panel.PreviewWidth > 0 ? AudioPanel.NormalizeWidth(Panel.PreviewWidth)
+            : Type == "rp28" ? 160 : 480;
         public (int Volume, bool Muted)? Reported;
         /// <summary>
         ///     Any packet the board sent to our socket (its feedback ten times a second, keys, the spectrum). A Wi-Fi
@@ -208,9 +225,14 @@ public sealed class PixToneOutputService
         get
         {
             var primary = Primary;
+            var now = DateTime.UtcNow;
             return _links.Select(l => new AudioPanelStatus(l.Host, l.Panel.Enabled, l.Panel.Audio,
-                l.Panel.PreviewWidth, l.Panel.FollowsWall, l.Online, l.Name, l.Version,
-                ReferenceEquals(l, primary))).ToList();
+                l.Panel.PreviewWidth, l.Panel.FollowsWall, l.Online,
+                string.IsNullOrWhiteSpace(l.Name) ? l.Panel.Name : l.Name, l.Version,
+                ReferenceEquals(l, primary), l.Type, l.Screen, l.Jpeg, l.Width, l.Link, l.Rssi, l.LastUptime,
+                l.LatencyMs, l.WebPort,
+                l.LastAlive == DateTime.MinValue ? null : (int)Math.Min(int.MaxValue, (now - l.LastAlive).TotalSeconds)))
+                .ToList();
         }
     }
 
@@ -338,7 +360,7 @@ public sealed class PixToneOutputService
             // Sound needs the panel; switching it off stops the sound there too.
             if (audio == true) p.Enabled = true;
             if (enabled == false) p.Audio = false;
-            if (previewWidth.HasValue) p.PreviewWidth = AudioPanel.NormalizeWidth(previewWidth.Value);
+            if (previewWidth.HasValue) p.PreviewWidth = AudioPanel.NormalizeSetting(previewWidth.Value);
             if (followsWall.HasValue) p.FollowsWall = followsWall.Value;
             link.Panel = p;
             return true;
@@ -349,7 +371,7 @@ public sealed class PixToneOutputService
     }
 
     private static string Describe(AudioPanel p) =>
-        $"{(p.Enabled ? "on" : "off")}{(p.Audio ? ", sound" : "")}, width {p.PreviewWidth}{(p.FollowsWall ? ", dims with the wall" : "")}";
+        $"{(p.Enabled ? "on" : "off")}{(p.Audio ? ", sound" : "")}, width {(p.PreviewWidth > 0 ? p.PreviewWidth : "auto")}{(p.FollowsWall ? ", dims with the wall" : "")}";
 
     public void SetVolume(int volumePercent, bool? mute = null)
     {
@@ -556,7 +578,10 @@ public sealed class PixToneOutputService
             var panel = link.Panel.Copy();
             panel.Host = newHost;
             link.Close();
-            list[i] = new PanelLink(panel) { Name = link.Name, Version = link.Version };
+            list[i] = new PanelLink(panel)
+            {
+                Name = link.Name, Version = link.Version, Board = link.Board, Screen = link.Screen, Jpeg = link.Jpeg
+            };
             return true;
         });
         // The sound that plays keeps its sender until the next track; everything else goes to the new address
@@ -586,6 +611,10 @@ public sealed class PixToneOutputService
         link.Redundant = board.Redundant;
         link.RedundantDelayMs = board.RedundantDelayMs;
         link.LatencyMs = board.LatencyMs;
+        link.Board = board.Board;
+        link.Link = board.Link;
+        link.Rssi = board.Rssi;
+        link.WebPort = board.WebPort;
         link.WantPicPort = board.PicturePort > 0 ? board.PicturePort : PixToneProtocol.Port;
         if (restarted || wasAway)
         {
@@ -673,7 +702,7 @@ public sealed class PixToneOutputService
                 if (list.Any(x => x.Host == p.Host.Trim())) continue;
                 var copy = p.Copy();
                 copy.Host = p.Host.Trim();
-                copy.PreviewWidth = AudioPanel.NormalizeWidth(p.PreviewWidth == 0 ? 480 : p.PreviewWidth);
+                copy.PreviewWidth = AudioPanel.NormalizeSetting(p.PreviewWidth);
                 if (!copy.Enabled) copy.Audio = false;
                 list.Add(copy);
             }
@@ -685,7 +714,7 @@ public sealed class PixToneOutputService
                 Host = o.Host.Trim(),
                 Enabled = o.Selected,
                 Audio = o.Selected,
-                PreviewWidth = AudioPanel.NormalizeWidth(o.PreviewWidth == 0 ? 480 : o.PreviewWidth),
+                PreviewWidth = AudioPanel.NormalizeSetting(o.PreviewWidth),
                 FollowsWall = o.PanelFollowsWall
             });
         return list;
@@ -811,7 +840,7 @@ public sealed class PixToneOutputService
         if (src == IntPtr.Zero || bitmap.Width < 2 || bitmap.Height < 2) return;
         _lastNote = now;
         foreach (var width in links.Where(l => l.Panel is { Enabled: true } && l.FullScreen && !l.Jpeg)
-                     .Select(l => l.Panel.PreviewWidth).Distinct())
+                     .Select(l => l.Width).Distinct())
             Downscale(bitmap, src, width);
         if (links.Any(l => l.Panel.Enabled && l.FullScreen && l.Jpeg)) CaptureForJpeg(bitmap, src);
         if (_frameReady.CurrentCount == 0)
@@ -1118,7 +1147,7 @@ public sealed class PixToneOutputService
         int serial, originY, rows, width, frameH;
         lock (_snapGate)
         {
-            if (!_snaps.TryGetValue(AudioPanel.NormalizeWidth(link.Panel.PreviewWidth), out var snap) ||
+            if (!_snaps.TryGetValue(link.Width, out var snap) ||
                 snap.Serial == 0 || snap.Serial == link.SentSerial)
                 return false;
             picture = (byte[])snap.Data.Clone();

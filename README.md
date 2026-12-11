@@ -68,7 +68,7 @@ Whether you want to show the time, display weather information, run animations, 
 - ✏️ **Drawing Mode** — Create pixel art directly on the display
 - 🎬 **Media Player** — Full video/audio playback with YouTube, network shares, and local files
 - ⭐ **Favorites & History** — Save and quickly replay media with remembered settings
-- 🔊 **Audio output** — PulseAudio, Bluetooth, or a network board ([PixTone](https://github.com/Jan1503/pixtone), UDP 7779). The board volume sits in Settings even when nothing is playing. Extensions share that one stream and stay quiet while a movie owns it.
+- 🔊 **Audio output** — PulseAudio, Bluetooth, or a network board ([PixTone](https://github.com/Jan1503/pixtone), UDP 7779). The boards are under Settings → Panels, their volume under Settings → Audio, even when nothing is playing. Extensions share that one stream and stay quiet while a movie owns it.
 - 📹 **Camera Motion Alerts** — Auto-switch to a camera feed when motion is detected
 - 🖼️ **Image & Video Upload** — Upload photos or stream video clips from any device to the display
 - 🏠 **Home Assistant Integration** — Live tiles (sensor, grid, graph, energy, weather, now-playing, climate, waste, **departures**), configurable wall toasts, and the wall itself as an MQTT device (notify, layout, brightness, night mode)
@@ -98,7 +98,7 @@ verpixeld/           this host (web UI, media, outputs)
 CanvasManagement/    canvas engine, extensions, filters, deploy.ps1
 pixplane/            BGRA → bit-plane UDP library
 pixtone/                48 kHz stereo → paced UDP for the audio board
-verpixeld-audio/     RP2350 + WM8960 firmware (2.8" and 3.5" front panel)
+verpixeld-audio/        RP2350 + WM8960 firmware (2.8" and 3.5" front panel), linux/ for the reTerminal
 DesktopStreamer/     DeskCast (Windows capture)
 verpixeld-panel/     RP2350 + W6300 firmware
 ```
@@ -109,7 +109,9 @@ verpixeld-panel/     RP2350 + W6300 firmware
 | [canvasmanagement](https://github.com/Jan1503/canvasmanagement) | Canvas engine, extensions, filters, `deploy.ps1` |
 | [pixplane](https://github.com/Jan1503/pixplane) | Panel protocol (stream, discovery, `/cmd`) |
 | [pixtone](https://github.com/Jan1503/pixtone) | Audio protocol (48 kHz stereo, volume, preview, cover) |
-| [verpixeld-audio](https://github.com/Jan1503/verpixeld-audio) | Audio-board firmware, 2.8" ILI9341 and 3.5" ILI9488 |
+| [verpixeld-audio](https://github.com/Jan1503/verpixeld-audio) | Audio-board firmware, 2.8" ILI9341 and 3.5" ILI9488; the same board as a Linux service (reTerminal) |
+| [regie-panel](https://github.com/Jan1503/regie-panel) | Regie: 10.1" ESP32-P4 touch panel for the wall, music, home, cameras and the front door |
+| [phosphor-radio](https://github.com/Jan1503/phosphor-radio) | Phosphor: ESP32-S3 Wi-Fi radio with a VFD, also a verpixeld speaker |
 | [verpixeld-panel](https://github.com/Jan1503/verpixeld-panel) | ICND1065L firmware 1.7 |
 | [deskcast](https://github.com/Jan1503/deskcast) | Windows desktop → panel or verpixeld |
 | [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix) | GPIO HUB75 driver (not vendored) |
@@ -122,9 +124,19 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-11 — Panels have their own settings section
+
+Settings → Panels shows every audio panel as a card: what it is, its screen, address, Wi-Fi or cable with the signal, uptime, delay and firmware. "Sound here" and "Dim with wall" are on the card; the width of the wall picture is under Advanced and automatic by default. Settings → Audio keeps the host's own outputs and the panels' common volume. A panel counts as online when `/status` answers or any datagram of it arrived (`VALV`, once a second), so a busy Wi-Fi no longer shows it offline.
+
+### 2026-12-07 — Home, doorbell and smoke alarms on the panels
+
+- **Home** for the big panels (`/api/panel/home`): Home Assistant by room, favorites, the front door with up to two cameras, all smoke detectors with their battery.
+- **Alerts** (`VALR`): the doorbell and a smoke alarm take over every full panel, with the door cameras or the room. `POST /api/panel/home/alert/test?kind=ring` (or `smoke`) shows one for 20 s.
+- **Music queue** in verpixeld, shared by all panels; weather, cameras and scaled pictures for them as well.
+
 ### 2026-11-29 — Several audio panels, reTerminal, House View
 
-- **Several panels.** Settings → Audio → Panels lists every audio panel (RP2350 boards, the reTerminal, later the P4 board). Each one that is on gets play state, lists, title, cover, clock and the wall picture, and its keys work; the ones marked "Sound" play it from one schedule (one stream, mirrored). Each panel has its own picture width and "Dim with wall". The old single board setting becomes the first panel. A panel that stops answering turns red within 5 s and no longer holds up the others.
+- **Several panels.** Settings → Panels (until 2026-12-11 under Audio) lists every audio panel (RP2350 boards, the reTerminal, [Regie](https://github.com/Jan1503/regie-panel)). Each one that is on gets play state, lists, title, cover, clock and the wall picture, and its keys work; the ones marked "Sound" play it from one schedule (one stream, mirrored). Each panel has its own picture width and "Dim with wall". The old single board setting becomes the first panel. A panel that stops answering turns red within 5 s and no longer holds up the others.
 - **Panel brightness.** "Dim with wall" lets a panel's own screen follow the wall brightness and night mode (`VSET` byte 13); without it the panel's own slider rules.
 - **Wall picture in full size.** Panels that report `"jpg":1` (the Linux board) get the wall in its real size as JPEG (`VJPG`) instead of 480-wide RGB565, about 10–15 KB a frame. The feed wakes when a frame is ready and keeps 30 fps (it used to settle near 20, and a panel that was off cut it to 5).
 - **Sound from YouTube** is read 4 s ahead (PixTone): bursts from the network no longer leave gaps in the stream.
@@ -153,7 +165,7 @@ The same RP2350 can wear a 2.8" ILI9341 or a 3.5" ILI9488. Both show volume, mut
 
 ### 2026-11-19 — Network audio board
 
-A second RP2350 can be the wall’s speaker. Pick it in Settings → Audio Output, or type its IP when Docker cannot scan the LAN. Media and Studio video send 48 kHz stereo as PixTone. Volume and mute apply with no movie open. Turbo Kart and any other extension that uses `ICanvas.Audio` share that output and give it up while a movie is actually playing. The sender lives in [pixtone](https://github.com/Jan1503/pixtone); the clips and their licenses live in CanvasManagement.
+A second RP2350 can be the wall’s speaker. Add it in Settings → Panels, or type its IP when Docker cannot scan the LAN. Media and Studio video send 48 kHz stereo as PixTone. Volume and mute apply with no movie open. Turbo Kart and any other extension that uses `ICanvas.Audio` share that output and give it up while a movie is actually playing. The sender lives in [pixtone](https://github.com/Jan1503/pixtone); the clips and their licenses live in CanvasManagement.
 
 ### 2026-10-17 — Several network panels on one wall
 
@@ -450,7 +462,7 @@ Upload media directly from any device (phone, tablet, desktop) to the LED matrix
 - **Video Upload** — Load video files, seek to any frame, and stream frames to the display at configurable FPS
 - **Drag & Drop** — Full drag-and-drop support in the web interface
 - **Auto-Scaling** — Images automatically scaled to the display resolution
-- **Uses Existing Pipeline** — Leverages the `/api/draw/apply` endpoint, no new backend needed
+- **Uses Existing Pipeline** — Leverages the `/api/draw/apply/{canvasName}` endpoint, no new backend needed
 
 ### 🤖 AI Art Generation
 
@@ -714,7 +726,7 @@ Depends on the output you use:
 Common stack:
 
 - .NET 10.0 ASP.NET Core Runtime (framework-dependent publish)
-- FFmpeg (PulseAudio + libsmbclient on the Pi — see [compilation guide](docs/FFMPEG_SMB.md); the Docker image already includes both plus yt-dlp)
+- FFmpeg (PulseAudio + libsmbclient on the Pi — see [compilation guide](verpixeld/docs/FFMPEG_SMB.md); the Docker image already includes both plus yt-dlp)
 - `yt-dlp` (optional, YouTube — install a current binary, not the apt package)
 - Sibling checkouts: `CanvasManagement`, `pixplane`, `pixtone` (and rpi-rgb-led-matrix for GPIO)
 
@@ -725,8 +737,9 @@ Common stack:
    git clone https://github.com/Jan1503/verpixeld.git
    git clone https://github.com/Jan1503/canvasmanagement.git CanvasManagement
    git clone https://github.com/Jan1503/pixplane.git
+   git clone https://github.com/Jan1503/pixtone.git
    # Copy the template, then edit OutputMode / Network.Host / Matrix size.
-   cp verpixeld/appsettings.example.json verpixeld/appsettings.json
+   cp verpixeld/verpixeld/appsettings.example.json verpixeld/verpixeld/appsettings.json
    # appsettings.json is gitignored (LAN IPs, cert password, HA token).
    ```
 
@@ -765,7 +778,7 @@ Common stack:
    ```
    `ColorBits` is the boot default (`8` or `14`) and must match the firmware at startup. After that, verpixeld live-switches the panel to the highest `panelColorBits` of visible canvases (network output only). Empty `PanelId` uses `Network.Host`; a bound id is re-resolved at boot (DHCP-safe).
 
-6. **systemd** — see [Raspberry Pi Setup Guide](docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](../../CanvasManagement/UPDATE.md).
+6. **systemd** — see [Raspberry Pi Setup Guide](verpixeld/docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
 
 7. **Web UI**
    - HTTP: `http://<pi-ip>:5000`
@@ -830,7 +843,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/favorites/{id}/play` | Play a saved favorite |
 | `POST` | `/api/favorites/auto-play/start` | Start auto-play through favorites |
 | `POST` | `/api/favorites/auto-play/stop` | Stop auto-play |
-| `GET` | `/api/favorites/history` | Get recently played history |
+| `GET` | `/api/history` | Get recently played history |
 | `POST` | `/api/alert/trigger` | **Webhook**: Trigger camera motion alert |
 | `POST` | `/api/alert/dismiss` | Dismiss active camera alert |
 | `GET` | `/api/alert/status` | Get alert status and configuration |
@@ -854,7 +867,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/music/search` | Search YouTube Music (songs or music videos) |
 | `POST` | `/api/music/play` | Play a music search result or search-and-play by query |
 | `GET` | `/api/audio/status` | Audio output and Bluetooth status |
-| `GET` | `/api/logs/recent` | Get recent console log entries |
+| `GET` | `/api/logs` | Recent console log entries (`count=`; `/poll?since=` for the new ones) |
 | `GET` | `/api/preview/stream` | MJPEG live stream of the LED matrix output |
 | `GET` | `/api/preview/frame` | Single JPEG snapshot of the current frame |
 | `GET` | `/api/preview/status` | Preview stream status (client count, active state) |
@@ -873,6 +886,8 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/homeassistant/entities` | Known HA entities (`?q=` / `?domain=`) |
 | `POST` | `/api/homeassistant/toast` | Queue a wall toast (does not go through HA) |
 | `POST` | `/api/homeassistant/notify` | Same overlay as MQTT `notify.verpixeld_wall` (REST / `notify.rest`) |
+| `GET` | `/api/panel/home` | Rooms for the panels (`/area?id=`, `/detectors`, `/door`, `/door.jpg`) |
+| `GET` | `/api/panel/home/alert` | Doorbell or smoke alarm now (`POST /test?kind=ring\|smoke`, `POST /dismiss`) |
 | `GET` | `/health` | Health check endpoint |
 
 ### Camera Alert Webhook
@@ -1059,9 +1074,9 @@ Detailed setup guides are in the `docs/` folder:
 
 | Guide | Description |
 |-------|-------------|
-| **[Audio & Bluetooth Setup](docs/BLUETOOTH_AUDIO_SETUP.md)** | Complete step-by-step guide for PulseAudio, Bluetooth pairing, system configuration, and troubleshooting |
-| **[FFmpeg Compilation](docs/FFMPEG_SMB.md)** | Compiling FFmpeg with PulseAudio output and SMB network share support |
-| **[Raspberry Pi Setup](docs/RASPBERRY_PI_SETUP.md)** | General Pi setup: systemd service, HTTPS certificate, web-based reboot |
+| **[Audio & Bluetooth Setup](verpixeld/docs/BLUETOOTH_AUDIO_SETUP.md)** | Complete step-by-step guide for PulseAudio, Bluetooth pairing, system configuration, and troubleshooting |
+| **[FFmpeg Compilation](verpixeld/docs/FFMPEG_SMB.md)** | Compiling FFmpeg with PulseAudio output and SMB network share support |
+| **[Raspberry Pi Setup](verpixeld/docs/RASPBERRY_PI_SETUP.md)** | General Pi setup: systemd service, HTTPS certificate, web-based reboot |
 
 ### Quick Bluetooth Test
 

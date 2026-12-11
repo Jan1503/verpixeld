@@ -195,12 +195,15 @@ function updateAudioOutputList() {
   const container = document.getElementById('audio-output-list');
   if (!container) return;
   
-  if (audioSystemStatus.availableSinks.length === 0) {
-    container.innerHTML = '<p class="text-muted">No audio outputs detected</p>';
+  // The panels have their own section; here only this host's own outputs (sound card, HDMI, Bluetooth).
+  const local = (audioSystemStatus.availableSinks || []).filter(s => !s.name?.startsWith('pixtone:'));
+  if (local.length === 0) {
+    container.innerHTML = '<p class="text-muted">No audio output on this host. The sound plays on the panels.</p>';
+    syncBoardVolume();
     return;
   }
-  
-  const html = audioSystemStatus.availableSinks.map(sink => {
+
+  const html = local.map(sink => {
     const isActive = sink.isDefault;
     const typeIcon = getAudioTypeIcon(sink.type);
     const muteIcon = sink.isMuted ? '\u{1F507}' : '\u{1F50A}';
@@ -258,15 +261,6 @@ async function setAudioOutput(sinkName) {
   }
 }
 
-async function usePixToneHost() {
-  const ip = (document.getElementById('pixtone-host')?.value || '').trim();
-  if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
-    window.toast.error('Audio', 'Enter an IPv4 address');
-    return;
-  }
-  await setAudioOutput('pixtone:' + ip);
-}
-
 async function addPixTonePanel() {
   const ip = (document.getElementById('pixtone-host')?.value || '').trim();
   if (!/^\d{1,3}(\.\d{1,3}){3}$/.test(ip)) {
@@ -283,52 +277,139 @@ async function addPixTonePanel() {
   }
 }
 
-/** One row per audio panel: on/off, sound, picture width, dim with the wall, remove. */
-function renderPanels(force = false) {
-  const host = document.getElementById('pixtone-panels');
-  if (!host) return;
-  // Do not pull an open select out from under the user.
-  if (!force && host.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
-  const panels = audioSystemStatus.panels || [];
-  if (!panels.length) {
-    host.innerHTML = '<p class="text-muted">No panel yet. Scan, or type an address above.</p>';
-    return;
+/* ---- Panels: one card per board, screens first, then speakers ---- */
+
+const PANEL_TYPES = {
+  p4:         { icon: '\u{1F5A5}️', label: 'Regie panel · 10.1"' },
+  reterminal: { icon: '\u{1F4DF}',       label: 'reTerminal · 5"' },
+  rp35:       { icon: '\u{1F39B}️', label: 'Audio panel · 3.5"' },
+  rp28:       { icon: '\u{1F39B}️', label: 'Audio panel · 2.8"' },
+  speaker:    { icon: '\u{1F4FB}',       label: 'Speaker' },
+  panel:      { icon: '\u{1F4E1}',       label: 'Board' }
+};
+
+function panelType(p) {
+  const t = PANEL_TYPES[p.type] || PANEL_TYPES.panel;
+  if (p.type === 'speaker' && p.screen === 1) return { ...t, label: 'Speaker · small screen' };
+  return t;
+}
+
+function ago(seconds) {
+  if (seconds < 60) return seconds + ' s';
+  if (seconds < 3600) return Math.round(seconds / 60) + ' min';
+  if (seconds < 86400) return Math.round(seconds / 3600) + ' h';
+  return Math.round(seconds / 86400) + ' d';
+}
+
+function uptime(seconds) {
+  const d = Math.floor(seconds / 86400), h = Math.floor(seconds % 86400 / 3600), m = Math.floor(seconds % 3600 / 60);
+  if (d) return `${d} d ${h} h`;
+  if (h) return `${h} h ${m} min`;
+  return `${m} min`;
+}
+
+/** Wi-Fi bars from the signal in dBm, or the cable. */
+function linkHtml(p) {
+  if (p.link === 'lan') return '<span class="panel-link" title="Cable">\u{1F50C} Cable</span>';
+  if (p.link !== 'wifi' && !p.rssi) return '';
+  if (!p.rssi) return '<span class="panel-link">Wi-Fi</span>';
+  const bars = p.rssi >= -55 ? 4 : p.rssi >= -65 ? 3 : p.rssi >= -75 ? 2 : 1;
+  const level = [1, 2, 3, 4].map(i => `<i class="${i <= bars ? 'on' : ''}"></i>`).join('');
+  return `<span class="panel-link panel-link-${bars}" title="Wi-Fi ${p.rssi} dBm"><span class="panel-bars">${level}</span>${p.rssi} dBm</span>`;
+}
+
+function panelCard(p, openWidth) {
+  const t = panelType(p);
+  const host = escapeHtml(p.host);
+  const state = !p.enabled ? 'off' : p.online ? 'online' : 'offline';
+  const name = p.name && p.name !== p.host ? escapeHtml(p.name) : host;
+  const meta = [];
+  if (p.online) {
+    const link = linkHtml(p);
+    if (link) meta.push(link);
+    if (p.uptime >= 0) meta.push(`<span title="Running since">up ${uptime(p.uptime)}</span>`);
+    if (p.latencyMs > 0) meta.push(`<span title="Delay of the sound on the board">${p.latencyMs} ms</span>`);
+  } else if (p.enabled) {
+    meta.push(`<span class="panel-away">${p.lastSeenSeconds == null ? 'Not reached yet' : 'Last seen ' + ago(p.lastSeenSeconds) + ' ago'}</span>`);
+  } else {
+    meta.push('<span>Off</span>');
   }
-  const toggle = (action, p, on, label) => `
-      <label class="pixtone-panel-opt">
+  if (p.version) meta.push(`<span>${escapeHtml(p.version)}</span>`);
+  meta.push(`<span>${host}</span>`);
+
+  const toggle = (action, on, label, title) => `
+      <label class="pixtone-panel-opt" title="${title}">
         <span>${label}</span>
         <span class="toggle-switch">
-          <input type="checkbox" data-change="${action}" data-host="${escapeHtml(p.host)}" ${on ? 'checked' : ''}>
+          <input type="checkbox" data-change="${action}" data-host="${host}" ${on ? 'checked' : ''}>
           <span class="toggle-slider"></span>
         </span>
       </label>`;
-  host.innerHTML = panels.map(p => {
-    const title = p.name && p.name !== p.host
-      ? `${escapeHtml(p.name)} <span class="text-muted">${escapeHtml(p.host)}</span>`
-      : escapeHtml(p.host);
-    const state = !p.enabled ? 'off' : p.online ? 'online' : 'offline';
-    const width = [160, 240, 480].map(w =>
-      `<option value="${w}" ${p.previewWidth === w ? 'selected' : ''}>${w}${w === 160 ? ' · 2.8"' : w === 480 ? ' · 3.5"' : ''}</option>`).join('');
-    return `
-    <div class="pixtone-panel ${p.enabled ? '' : 'is-off'}">
-      <div class="pixtone-panel-head">
-        <span class="pixtone-panel-dot ${state}" title="${state}"></span>
-        <span class="pixtone-panel-title">${title}</span>
-        ${p.version ? `<span class="text-muted pixtone-panel-ver">${escapeHtml(p.version)}</span>` : ''}
-        ${p.primary ? '<span class="audio-output-active-badge">Main sound</span>' : ''}
-        <button class="btn btn-small btn-secondary pixtone-panel-remove" data-action="remove-pix-tone-panel" data-host="${escapeHtml(p.host)}" title="Remove">✕</button>
-      </div>
-      <div class="pixtone-panel-opts">
-        ${toggle('panel-enabled', p, p.enabled, 'On')}
-        ${toggle('panel-audio', p, p.audio, 'Sound')}
+  const hasScreen = p.type !== 'speaker';
+  // Only the RGB565 boards take a picture width; it follows the board unless set here.
+  const widthPick = hasScreen && !p.jpeg && p.screen >= 2 ? `
+      <details class="panel-advanced" data-host="${host}" ${openWidth ? 'open' : ''}>
+        <summary>Advanced</summary>
         <label class="pixtone-panel-opt">
-          <span>Width</span>
-          <select class="settings-select" data-change="panel-width" data-host="${escapeHtml(p.host)}">${width}</select>
+          <span>Picture width</span>
+          <select class="settings-select" data-change="panel-width" data-host="${host}">
+            <option value="0" ${!p.previewWidth ? 'selected' : ''}>Automatic (${p.width})</option>
+            ${[160, 240, 480].map(w => `<option value="${w}" ${p.previewWidth === w ? 'selected' : ''}>${w}</option>`).join('')}
+          </select>
         </label>
-        ${toggle('panel-follow', p, p.followsWall, 'Dim with wall')}
+      </details>` : '';
+  const web = p.webPort || 5000;
+  return `
+    <div class="panel-card ${state === 'online' ? '' : 'is-' + state}">
+      <div class="panel-card-icon" aria-hidden="true">${t.icon}</div>
+      <div class="panel-card-main">
+        <div class="panel-card-head">
+          <span class="pixtone-panel-dot ${state}" title="${state}"></span>
+          <span class="panel-card-name">${name}</span>
+          <span class="panel-card-type">${escapeHtml(t.label)}</span>
+          ${p.primary && p.audio ? '<span class="audio-output-active-badge">Main sound</span>' : ''}
+        </div>
+        <div class="panel-card-meta">${meta.join('<span class="panel-sep">·</span>')}</div>
+        <div class="pixtone-panel-opts">
+          ${toggle('panel-enabled', p.enabled, 'On', 'Gets play state, lists, cover and the wall; its keys work')}
+          ${toggle('panel-audio', p.audio, 'Sound here', 'Plays the sound (several only in different rooms)')}
+          ${hasScreen ? toggle('panel-follow', p.followsWall, 'Dim with wall', 'The screen follows the wall brightness and night mode') : ''}
+        </div>
+        ${widthPick}
+      </div>
+      <div class="panel-card-actions">
+        <a class="btn btn-small btn-secondary" href="http://${host}:${web}/" target="_blank" rel="noopener" title="Open the board's own page">Page ↗</a>
+        <button class="btn btn-small btn-secondary" data-action="remove-pix-tone-panel" data-host="${host}" title="Remove">✕</button>
       </div>
     </div>`;
-  }).join('');
+}
+
+/** The panel cards, the count in the section title and the "plays on" line under Audio Output. */
+function renderPanels(force = false) {
+  const host = document.getElementById('pixtone-panels');
+  const panels = audioSystemStatus.panels || [];
+  const soundOn = document.getElementById('pixtone-sound-on');
+  if (soundOn) {
+    const names = panels.filter(p => p.enabled && p.audio).map(p => p.name || p.host);
+    soundOn.textContent = names.length ? 'Plays on: ' + names.join(', ') + '. Choose the panels under Panels.'
+      : 'No panel plays the sound. Switch "Sound here" on under Panels.';
+  }
+  const count = document.getElementById('panels-count');
+  if (count) count.textContent = panels.length ? `${panels.filter(p => p.enabled && p.online).length}/${panels.length} online` : '';
+  if (!host) return;
+  // Do not pull an open select out from under the user.
+  if (!force && host.contains(document.activeElement) && document.activeElement.tagName === 'SELECT') return;
+  if (!panels.length) {
+    host.innerHTML = '<p class="text-muted">No panel yet. Scan, or type an address below.</p>';
+    return;
+  }
+  const open = new Set([...host.querySelectorAll('details.panel-advanced[open]')].map(d => d.dataset.host));
+  const screens = panels.filter(p => p.type !== 'speaker');
+  const speakers = panels.filter(p => p.type === 'speaker');
+  const group = (title, list) => list.length
+    ? `<h4 class="audio-section-title">${title}</h4><div class="panel-card-list">${list.map(p => panelCard(p, open.has(p.host))).join('')}</div>`
+    : '';
+  host.innerHTML = group('Screens', screens) + group('Speakers', speakers);
 }
 
 async function updatePanel(host, query) {
@@ -356,8 +437,8 @@ async function removePanel(host) {
   }
 }
 
-// Online dots: a panel that loses its cable or power must turn red without a page reload. While the
-// panel list is on screen it is fetched again every 5 s.
+// Online dots, signal and uptime: a panel that loses its cable, Wi-Fi or power must turn red without a page
+// reload. While the panel list is on screen it is fetched again every 5 s.
 setInterval(async () => {
   const host = document.getElementById('pixtone-panels');
   if (document.hidden || !host || !host.offsetParent) return;
@@ -886,7 +967,6 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'bt-pair': el => pairBluetoothDevice(el.dataset.address),
     'scan-pix-tone': () => scanPixTone(),
     'refresh-audio-status': () => refreshAudioStatus(),
-    'use-pix-tone-host': () => usePixToneHost(),
     'add-pix-tone-panel': () => addPixTonePanel(),
     'remove-pix-tone-panel': el => removePanel(el.dataset.host),
     'scan-bluetooth-devices': () => scanBluetoothDevices()

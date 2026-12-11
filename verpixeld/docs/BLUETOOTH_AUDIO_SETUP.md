@@ -562,7 +562,7 @@ sudo systemctl restart bluetooth pulseaudio
 Some Bluetooth speakers have two addresses:
 
 - A **BLE (Low Energy)** address for discovery (random, starts with high nibble like `65:38:...`)
-- A **BR/EDR (Classic)** address for audio streaming (fixed, like `98:52:3D:...`)
+- A **BR/EDR (Classic)** address for audio streaming (fixed, like `98:52:...`)
 
 If you're connecting to the BLE address, audio won't work:
 
@@ -577,12 +577,12 @@ bluetoothctl scan on
 # The BR/EDR address usually has a recognizable OUI prefix
 
 # Remove the old BLE device entry
-bluetoothctl remove 65:38:1A:32:14:60  # Example BLE address
+bluetoothctl remove 65:38:XX:XX:XX:XX  # Example BLE address
 
 # Pair with the correct BR/EDR address
-bluetoothctl pair 98:52:3D:4C:AA:C2    # Example BR/EDR address
-bluetoothctl trust 98:52:3D:4C:AA:C2
-bluetoothctl connect 98:52:3D:4C:AA:C2
+bluetoothctl pair 98:52:XX:XX:XX:XX    # Example BR/EDR address
+bluetoothctl trust 98:52:XX:XX:XX:XX
+bluetoothctl connect 98:52:XX:XX:XX:XX
 ```
 
 ### "Requested output format 'pulse' is not known"

@@ -6,6 +6,7 @@
 verpixeld/           this host (web UI, media, outputs, docker/)
 CanvasManagement/    engine, extensions, filters, deploy.ps1
 pixplane/            BGRA → bit-plane UDP (256×128 datagrams)
+pixtone/             48 kHz stereo and panel data → UDP for the audio panels
 verpixeld-panel/     RP2350 + W6300 firmware
 ```
 

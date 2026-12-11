@@ -1,3 +1,5 @@
+> The current documentation is the [README of the repository](../README.md). This older copy is not kept up to date.
+
 <p align="center">
   <img src="docs/webgui.jpg" alt="verpixeld Studio: 256×128 wall, layers, Home Assistant tiles" width="960">
 </p>
@@ -380,7 +382,7 @@ Upload media directly from any device (phone, tablet, desktop) to the LED matrix
 - **Video Upload** — Load video files, seek to any frame, and stream frames to the display at configurable FPS
 - **Drag & Drop** — Full drag-and-drop support in the web interface
 - **Auto-Scaling** — Images automatically scaled to the display resolution
-- **Uses Existing Pipeline** — Leverages the `/api/draw/apply` endpoint, no new backend needed
+- **Uses Existing Pipeline** — Leverages the `/api/draw/apply/{canvasName}` endpoint, no new backend needed
 
 ### 🤖 AI Art Generation
 
@@ -684,7 +686,7 @@ Common stack:
    ```
    `ColorBits` is the boot default (`8` or `14`) and must match the firmware at startup. After that, verpixeld live-switches the panel to the highest `panelColorBits` of visible canvases (network output only). Empty `PanelId` uses `Network.Host`; a bound id is re-resolved at boot (DHCP-safe).
 
-6. **systemd** — see [Raspberry Pi Setup Guide](docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](../../CanvasManagement/UPDATE.md).
+6. **systemd** — see [Raspberry Pi Setup Guide](docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
 
 7. **Web UI**
    - HTTP: `http://<pi-ip>:5000`
@@ -739,7 +741,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/favorites/{id}/play` | Play a saved favorite |
 | `POST` | `/api/favorites/auto-play/start` | Start auto-play through favorites |
 | `POST` | `/api/favorites/auto-play/stop` | Stop auto-play |
-| `GET` | `/api/favorites/history` | Get recently played history |
+| `GET` | `/api/history` | Get recently played history |
 | `POST` | `/api/alert/trigger` | **Webhook**: Trigger camera motion alert |
 | `POST` | `/api/alert/dismiss` | Dismiss active camera alert |
 | `GET` | `/api/alert/status` | Get alert status and configuration |
@@ -763,7 +765,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/music/search` | Search YouTube Music (songs or music videos) |
 | `POST` | `/api/music/play` | Play a music search result or search-and-play by query |
 | `GET` | `/api/audio/status` | Audio output and Bluetooth status |
-| `GET` | `/api/logs/recent` | Get recent console log entries |
+| `GET` | `/api/logs` | Get recent console log entries |
 | `GET` | `/api/preview/stream` | MJPEG live stream of the LED matrix output |
 | `GET` | `/api/preview/frame` | Single JPEG snapshot of the current frame |
 | `GET` | `/api/preview/status` | Preview stream status (client count, active state) |
