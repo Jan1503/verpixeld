@@ -47,7 +47,7 @@
 | `App.OutputMode` | Backend | Typical hardware |
 |------------------|---------|------------------|
 | `gpio` | [rpi-rgb-led-matrix](https://github.com/hzeller/rpi-rgb-led-matrix) | Pi GPIO → HUB75 wall |
-| `network` | [PixPlane](https://github.com/Jan1503/pixplane) UDP :7777 | [verpixeld-panel](https://github.com/Jan1503/verpixeld-panel) (RP2350 + W6300, ICND1065L 256×128) |
+| `network` | [PixPlane](https://github.com/Jan1503/pixplane) UDP :7777 | [verpixeld-panel](https://github.com/Jan1503/verpixeld-panel) (RP2350 + W6300, ICND1065L 256×128), or a Pi with a HUB75 wall of any size that runs the verpixeld receiver |
 | `hdmi` | Linux framebuffer `/dev/fb0` | HDMI → sender card (Colorlight / Novastar style) |
 | `spi` | SPI `VPX2` bit-planes | Pi → RP2040 receiver bridge |
 | `simulation` | no-op + MJPEG preview | Any machine, no panel |
@@ -101,6 +101,7 @@ pixtone/                48 kHz stereo → paced UDP for the audio board
 verpixeld-audio/        RP2350 + WM8960 firmware (2.8" and 3.5" front panel), linux/ for the reTerminal
 DesktopStreamer/     DeskCast (Windows capture)
 verpixeld-panel/     RP2350 + W6300 firmware
+verpixeld-receiver/  Pi with a HUB75 wall as a network display (C++)
 ```
 
 | Repo | Role |
@@ -108,6 +109,7 @@ verpixeld-panel/     RP2350 + W6300 firmware
 | [verpixeld](https://github.com/Jan1503/verpixeld) | This application |
 | [canvasmanagement](https://github.com/Jan1503/canvasmanagement) | Canvas engine, extensions, filters, `deploy.ps1` |
 | [pixplane](https://github.com/Jan1503/pixplane) | Panel protocol (stream, discovery, `/cmd`) |
+| [verpixeld-receiver](https://github.com/Jan1503/verpixeld-receiver) | Slim Pi program: shows on a HUB75 wall what a verpixeld host sends |
 | [pixtone](https://github.com/Jan1503/pixtone) | Audio protocol (48 kHz stereo, volume, preview, cover) |
 | [verpixeld-audio](https://github.com/Jan1503/verpixeld-audio) | Audio-board firmware, 2.8" ILI9341 and 3.5" ILI9488; the same board as a Linux service (reTerminal) |
 | [regie-panel](https://github.com/Jan1503/regie-panel) | Regie: 10.1" ESP32-P4 touch panel for the wall, music, home, cameras and the front door |
@@ -169,7 +171,7 @@ A second RP2350 can be the wall’s speaker. Add it in Settings → Panels, or t
 
 ### 2026-10-17 — Several network panels on one wall
 
-Settings → Network lists every RP2350. Type the IP — a Docker bridge cannot scan the LAN — or scan when the host can. Each panel is a tile on a board. Drag it, or use **Side by side** / **Stack**. The same spot clones the picture onto every panel. Any other arrangement builds a virtual wall from the bounding box and sends each panel only its 256×128 crop. Gaps stay black. Overlap shows the same pixels on both. Saving the layout grows the compositor without a restart. Chip-id binding still resolves every entry at boot.
+Settings → Network lists every RP2350. Type the IP — a Docker bridge cannot scan the LAN — or scan when the host can. Each panel is a tile on a board. Drag it, or use **Side by side** / **Stack**. The same spot clones the picture onto every panel. Any other arrangement builds a virtual wall from the bounding box and sends each panel only its own part. A panel reports its size and format when it is added: RP2350 panels are 256×128 and get bit-planes, a verpixeld receiver gets plain RGB in the size of its wall. Both can share one wall. Gaps stay black. Overlap shows the same pixels on both. Saving the layout grows the compositor without a restart. Chip-id binding still resolves every entry at boot.
 
 Video and YouTube started from **Media** follow that live size, so playback covers the whole wall instead of staying on the first panel. Studio scales its stage into the space between the side panes. Canvases that were made for one panel stay where they are until you stretch them.
 

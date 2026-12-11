@@ -336,6 +336,12 @@ public static class ServiceCollectionExtensions
                 else
                     Console.WriteLine($"[NET] panel {id} still at {found.Host}");
 
+                if (listed && (panel.Rgb != found.Rgb || panel.Width != found.Width || panel.Height != found.Height))
+                {
+                    panel.Adopt(found);
+                    moved = true;
+                }
+
                 panel.Host = found.Host;
                 if (found.UdpPort > 0) panel.Port = found.UdpPort;
                 if (!listed && found.ColorBits is 8 or 10 or 13 or 14)

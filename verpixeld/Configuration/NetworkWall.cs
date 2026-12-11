@@ -1,7 +1,7 @@
 namespace verpixeld.Configuration;
 
 /// <summary>
-///     Virtual wall made of 256×128 panels placed at pixel origins. Origins are normalized so the
+///     Virtual wall made of panels (256×128 unless they report another size) placed at pixel origins. Origins are normalized so the
 ///     top-left of the bounding box is (0,0). Gaps stay black; overlap sends the same pixels to both.
 /// </summary>
 public static class NetworkWall
@@ -20,8 +20,8 @@ public static class NetworkWall
         var minY = live.Min(p => p.Y);
         foreach (var p in live)
         {
-            p.X = Math.Clamp(p.X - minX, 0, MaxWidth - PanelWidth);
-            p.Y = Math.Clamp(p.Y - minY, 0, MaxHeight - PanelHeight);
+            p.X = Math.Clamp(p.X - minX, 0, MaxWidth - p.PixelWidth);
+            p.Y = Math.Clamp(p.Y - minY, 0, MaxHeight - p.PixelHeight);
         }
     }
 
@@ -30,8 +30,8 @@ public static class NetworkWall
         var live = panels.Where(p => p is { Enabled: true } && !string.IsNullOrWhiteSpace(p.Host)).ToList();
         if (live.Count == 0) return (PanelWidth, PanelHeight);
 
-        var width = live.Max(p => p.X + PanelWidth);
-        var height = live.Max(p => p.Y + PanelHeight);
-        return (Math.Clamp(width, PanelWidth, MaxWidth), Math.Clamp(height, PanelHeight, MaxHeight));
+        var width = live.Max(p => p.X + p.PixelWidth);
+        var height = live.Max(p => p.Y + p.PixelHeight);
+        return (Math.Min(width, MaxWidth), Math.Min(height, MaxHeight));
     }
 }

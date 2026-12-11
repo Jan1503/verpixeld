@@ -7,7 +7,8 @@ using verpixeld.Services;
 namespace verpixeld.Hardware;
 
 /// <summary>
-///     Streams composed frames to the RP2350 + W6300 receiver over UDP. All the panel-specific work
+///     Streams composed frames over UDP to RP2350 + W6300 panels and to verpixeld receivers
+///     (<see cref="PixPlane.RgbStreamer"/>, plain RGB of any size). All the panel-specific work
 ///     (bit-plane packing, geometry, colour LUT, per-column seam correction, paced UDP) lives in the
 ///     reusable <see cref="PixPlane.PanelStreamer"/> library; this class only adapts verpixeld's config +
 ///     SKBitmap frames to it, and keeps the hot-reloadable <c>seam_correction.json</c> convenience.
@@ -24,7 +25,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
     private DateTime _seamStamp = DateTime.MinValue;
     private long _frameCounter;
 
-    private readonly List<PanelStreamer> _streamers = [];
+    private readonly List<IPanelSender> _streamers = [];
     private readonly List<PanelPump> _pumps = [];
     private readonly List<NetworkPanelTarget> _openTargets = [];
     private byte[][] _crops = [];
@@ -173,7 +174,9 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         _openTargets.Clear();
     }
 
-    private PanelStreamer NewStreamer(NetworkPanelTarget target) => new(new PanelStreamOptions
+    private IPanelSender NewStreamer(NetworkPanelTarget target) => target.Rgb
+        ? new RgbStreamer(target.Host, target.Port, target.PixelWidth, target.PixelHeight, _color)
+        : new PanelStreamer(new PanelStreamOptions
     {
         Host = target.Host,
         Port = target.Port,
@@ -212,7 +215,10 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
                 PanelId = p.PanelId?.Trim() ?? "",
                 Enabled = p.Enabled,
                 X = p.X,
-                Y = p.Y
+                Y = p.Y,
+                Width = p.Width,
+                Height = p.Height,
+                Rgb = p.Rgb
             }).ToList();
             NetworkWall.Normalize(placed);
             _options.Panels = placed;
@@ -257,8 +263,20 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         var bits = colorBits >= 14 ? 14 : 8;
         if (bits == _options.ColorBits && Volatile.Read(ref _switching) == 0) return;
         _desiredBits = bits;
+        if (!HasBitPlanePanels && Volatile.Read(ref _switching) == 0)
+        {
+            _options.ColorBits = bits;
+            return;
+        }
+
         if (Interlocked.CompareExchange(ref _switching, 1, 0) != 0) return;
         _ = Task.Run(() => SwitchLiveAsync(bits));
+    }
+
+    // The 8/14-bit switch is for these only; receivers always get RGB.
+    private bool HasBitPlanePanels
+    {
+        get { lock (_lock) return _openTargets.Any(p => !p.Rgb); }
     }
 
     public void RenderFrame(SKBitmap bitmap)
@@ -347,7 +365,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
                     frameH = Height;
                     pumps = _pumps.ToArray();
                     targets = _openTargets.ToArray();
-                    EnsureCrops(pumps.Length);
+                    EnsureCrops(targets);
                     _hasPending = false;
                     _sending = true;
                 }
@@ -369,7 +387,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
                     {
                         for (var i = 0; i < pumps.Length; i++)
                         {
-                            CropBgra(work, stride, frameW, frameH, targets[i].X, targets[i].Y, crops[i]);
+                            CropBgra(work, stride, frameW, frameH, targets[i], crops[i]);
                             pumps[i].Post(crops[i]);
                         }
                     }
@@ -386,19 +404,19 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         }
     }
 
-    private void EnsureCrops(int count)
+    private void EnsureCrops(NetworkPanelTarget[] targets)
     {
-        if (_crops.Length == count) return;
-        _crops = new byte[count][];
-        var bytes = NetworkWall.PanelWidth * NetworkWall.PanelHeight * 4;
-        for (var i = 0; i < count; i++)
-            _crops[i] = new byte[bytes];
+        if (_crops.Length != targets.Length) _crops = new byte[targets.Length][];
+        for (var i = 0; i < targets.Length; i++)
+        {
+            var bytes = targets[i].PixelWidth * targets[i].PixelHeight * 4;
+            if (_crops[i]?.Length != bytes) _crops[i] = new byte[bytes];
+        }
     }
 
-    private static void CropBgra(byte[] src, int srcStride, int srcW, int srcH, int originX, int originY, byte[] dst)
+    internal static void CropBgra(byte[] src, int srcStride, int srcW, int srcH, NetworkPanelTarget panel, byte[] dst)
     {
-        var pw = NetworkWall.PanelWidth;
-        var ph = NetworkWall.PanelHeight;
+        int originX = panel.X, originY = panel.Y, pw = panel.PixelWidth, ph = panel.PixelHeight;
         Array.Clear(dst, 0, dst.Length);
         for (var row = 0; row < ph; row++)
         {
@@ -446,7 +464,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
             lock (_lock)
             {
                 WaitSenderIdleUnlocked();
-                hosts = _options.StreamTargets().Select(p => p.Host).ToList();
+                hosts = _options.StreamTargets().Where(p => !p.Rgb).Select(p => p.Host).ToList();
                 CloseStreamersUnlocked();
             }
 
@@ -688,13 +706,13 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         private volatile bool _stop;
         private Thread? _thread;
 
-        public PanelPump(PanelStreamer streamer, NetworkPanelTarget target)
+        public PanelPump(IPanelSender streamer, NetworkPanelTarget target)
         {
             Streamer = streamer;
             Target = target;
         }
 
-        public PanelStreamer Streamer { get; }
+        public IPanelSender Streamer { get; }
         public NetworkPanelTarget Target { get; }
 
         public void Start()
@@ -730,7 +748,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
 
         private void Loop()
         {
-            var local = new byte[NetworkWall.PanelWidth * NetworkWall.PanelHeight * 4];
+            byte[] local = [];
             while (!_stop)
             {
                 // wait for the panel's ack of the previous frame first, then take the newest frame:
@@ -747,7 +765,7 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
                     _has = false;
                 }
 
-                try { Streamer.SendFrameBgra(local, NetworkWall.PanelWidth * 4); }
+                try { Streamer.SendFrameBgra(local, Target.PixelWidth * 4); }
                 catch (Exception) { }
             }
         }

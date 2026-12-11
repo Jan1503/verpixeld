@@ -73,6 +73,7 @@ public static class NetworkConfigEndpoints
                 var bits = (int)GetDouble(root, "colorBits", fallbackBits);
                 var panelId = GetString(root, "panelId", opts?.PanelId ?? "");
                 var panels = ReadPanels(root, host, port, panelId);
+                await AskForSizes(panels);
                 NetworkWall.Normalize(panels);
                 var save = !root.TryGetProperty("save", out var s) || s.ValueKind != JsonValueKind.False;
 
@@ -201,7 +202,10 @@ public static class NetworkConfigEndpoints
                     PanelId = GetString(el, "panelId", ""),
                     Enabled = enabled,
                     X = (int)GetDouble(el, "x", 0),
-                    Y = (int)GetDouble(el, "y", 0)
+                    Y = (int)GetDouble(el, "y", 0),
+                    Width = (int)GetDouble(el, "width", 0),
+                    Height = (int)GetDouble(el, "height", 0),
+                    Rgb = el.TryGetProperty("rgb", out var rgb) && rgb.ValueKind == JsonValueKind.True
                 });
             }
             if (list.Count > 0) return list;
@@ -213,6 +217,13 @@ public static class NetworkConfigEndpoints
         ];
     }
 
+    // A panel typed in by hand, or saved before sizes were stored: ask it. No answer leaves the 256×128 default.
+    private static Task AskForSizes(List<NetworkPanelTarget> panels) =>
+        Task.WhenAll(panels.Where(p => p.Width <= 0 || p.Height <= 0).Select(async p =>
+        {
+            if (await PanelDiscovery.QueryStatusAsync(p.Host) is { } found) p.Adopt(found);
+        }));
+
     internal static object[] PanelDtos(IEnumerable<NetworkPanelTarget>? panels) =>
         (panels ?? []).Select(p => new
         {
@@ -221,7 +232,10 @@ public static class NetworkConfigEndpoints
             panelId = p.PanelId,
             enabled = p.Enabled,
             x = p.X,
-            y = p.Y
+            y = p.Y,
+            width = p.Width,
+            height = p.Height,
+            rgb = p.Rgb
         }).ToArray();
 
     internal static JsonArray PanelsNode(IEnumerable<NetworkPanelTarget> panels)
@@ -236,7 +250,10 @@ public static class NetworkConfigEndpoints
                 ["PanelId"] = p.PanelId ?? "",
                 ["Enabled"] = p.Enabled,
                 ["X"] = p.X,
-                ["Y"] = p.Y
+                ["Y"] = p.Y,
+                ["Width"] = p.Width,
+                ["Height"] = p.Height,
+                ["Rgb"] = p.Rgb
             });
         }
         return arr;

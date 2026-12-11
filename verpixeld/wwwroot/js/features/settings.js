@@ -783,6 +783,8 @@ async function applyNetworkConfig(save, opts) {
         applyPanelLayout(data.panels, data.host || body.host);
       return true;
     }
+    rememberPanels(data.panels);
+    renderLayoutBoard();
     if (bindOnly) return true;
     const extra = body.panels.length > 1 ? ' +' + (body.panels.length - 1) : '';
     window.toast?.success('Network',
@@ -825,6 +827,7 @@ async function scanPanels() {
     const result = await api.get('/api/settings/network/discover?timeout=2500');
     const panels = result.data;
     lastPanelScan = Array.isArray(panels) ? panels : [];
+    rememberPanels(lastPanelScan);
     renderPanelList(lastPanelScan);
     if (status) {
       status.textContent = lastPanelScan.length
@@ -847,11 +850,11 @@ function renderPanelList(panels) {
     const id = (p.id || '').toLowerCase();
     const name = escapeHtml(p.displayName || p.name || p.mdnsHost || p.host || 'panel');
     const via = (p.via || '').toLowerCase();
-    const oldFw = !p.version || p.version === '1.0' || !id;
+    const oldFw = !p.rgb && (!p.version || p.version === '1.0' || !id);
     const meta = [
       p.host,
       p.width && p.height ? p.width + '\u00d7' + p.height : '',
-      p.colorBits ? p.colorBits + '-bit' : '',
+      p.rgb ? 'RGB receiver' : (p.colorBits ? p.colorBits + '-bit' : ''),
       p.version ? 'fw ' + p.version : '',
       via === 'udp' ? 'UDP 7778' : (via === 'http' ? 'HTTP /status (no 7778)' : via),
       p.mdnsHost ? p.mdnsHost + '.local' : '',
@@ -891,7 +894,7 @@ async function useScannedPanel(i) {
   if (!p?.host) return;
   setValue('net-host', p.host);
   if (p.udpPort) setValue('net-port', p.udpPort);
-  if (p.colorBits) setValue('net-bits', String(p.colorBits));
+  if (p.colorBits && !p.rgb) setValue('net-bits', String(p.colorBits));
   setValue('net-panel-id', p.id || '');
   updateBoundBadge();
   const ok = await applyNetworkConfig(true, { bindOnly: true });
@@ -915,8 +918,17 @@ function clonesFrom(panels, primaryHost) {
   return rest;
 }
 
-const NET_PW = 256;
-const NET_PH = 128;
+// What a panel said about itself, by address. Unknown ones count as 256x128 until the server has asked them.
+const netInfo = new Map();
+const hostKey = host => String(host || '').trim().toLowerCase();
+function rememberPanels(panels) {
+  for (const p of Array.isArray(panels) ? panels : [])
+    if (p?.host && p.width > 0 && p.height > 0)
+      netInfo.set(hostKey(p.host), { width: p.width, height: p.height, rgb: !!p.rgb });
+}
+const panelInfo = p => netInfo.get(hostKey(p.host));
+const netW = p => panelInfo(p)?.width || 256;
+const netH = p => panelInfo(p)?.height || 128;
 const NET_SCALE = 0.5;
 const NET_SNAP = 20;
 const NET_MAX_W = 2048;
@@ -948,7 +960,7 @@ function readAllPanels() {
   };
   const clones = readClonePanels().filter(p =>
     p.host.toLowerCase() !== String(primary.host || '').trim().toLowerCase() || p.port !== primary.port);
-  return [primary, ...clones];
+  return [primary, ...clones].map(p => ({ ...p, ...panelInfo(p) }));
 }
 
 function renderCloneRows(clones) {
@@ -967,6 +979,7 @@ function renderCloneRows(clones) {
 }
 
 function applyPanelLayout(panels, host) {
+  rememberPanels(panels);
   const list = Array.isArray(panels) ? panels.filter(p => p && p.host) : [];
   const primaryHost = String(host || '').trim().toLowerCase();
   const first = list.find(p => String(p.host).trim().toLowerCase() === primaryHost) || list[0];
@@ -976,13 +989,13 @@ function applyPanelLayout(panels, host) {
 }
 
 function localWall(panels) {
-  if (!panels.length) return { w: NET_PW, h: NET_PH, minX: 0, minY: 0 };
+  if (!panels.length) return { w: 256, h: 128, minX: 0, minY: 0 };
   const minX = Math.min(...panels.map(p => p.x || 0));
   const minY = Math.min(...panels.map(p => p.y || 0));
   return {
     minX, minY,
-    w: Math.max(...panels.map(p => (p.x || 0) - minX + NET_PW)),
-    h: Math.max(...panels.map(p => (p.y || 0) - minY + NET_PH))
+    w: Math.max(...panels.map(p => (p.x || 0) - minX + netW(p))),
+    h: Math.max(...panels.map(p => (p.y || 0) - minY + netH(p)))
   };
 }
 
@@ -990,8 +1003,8 @@ function panelsOverlap(panels) {
   for (let i = 0; i < panels.length; i++) {
     for (let j = i + 1; j < panels.length; j++) {
       const a = panels[i], b = panels[j];
-      if ((a.x || 0) < (b.x || 0) + NET_PW && (a.x || 0) + NET_PW > (b.x || 0) &&
-          (a.y || 0) < (b.y || 0) + NET_PH && (a.y || 0) + NET_PH > (b.y || 0))
+      if ((a.x || 0) < (b.x || 0) + netW(b) && (a.x || 0) + netW(a) > (b.x || 0) &&
+          (a.y || 0) < (b.y || 0) + netH(b) && (a.y || 0) + netH(a) > (b.y || 0))
         return true;
     }
   }
@@ -1005,10 +1018,10 @@ function updateNetStatus(panels) {
   const same = panels.length > 1 && panels.every(p => (p.x || 0) === (panels[0].x || 0) && (p.y || 0) === (panels[0].y || 0));
   if (status) {
     status.textContent = panels.length <= 1
-      ? 'One 256\u00d7128 panel. Add another IP, then drag the tiles to place the wall.'
+      ? 'One ' + wall.w + '\u00d7' + wall.h + ' panel. Add another IP, then drag the tiles to place the wall.'
       : (same
         ? 'Same picture on ' + panels.length + ' panels \u2014 they sit on the same spot.'
-        : 'Wall ' + wall.w + '\u00d7' + wall.h + '. Each panel shows its own 256\u00d7128 crop.');
+        : 'Wall ' + wall.w + '\u00d7' + wall.h + '. Each panel shows its own part.');
   }
   if (hint) {
     hint.textContent = panelsOverlap(panels)
@@ -1039,7 +1052,7 @@ function renderLayoutBoard() {
   board.style.width = (wall.w * NET_SCALE) + 'px';
   board.style.height = (wall.h * NET_SCALE) + 'px';
   board.innerHTML = panels.map((p, i) => `
-    <div class="net-tile" data-layout-index="${i}" style="left:${((p.x || 0) - wall.minX) * NET_SCALE}px;top:${((p.y || 0) - wall.minY) * NET_SCALE}px;width:${NET_PW * NET_SCALE}px;height:${NET_PH * NET_SCALE}px">
+    <div class="net-tile" data-layout-index="${i}" style="left:${((p.x || 0) - wall.minX) * NET_SCALE}px;top:${((p.y || 0) - wall.minY) * NET_SCALE}px;width:${netW(p) * NET_SCALE}px;height:${netH(p) * NET_SCALE}px">
       <span>${escapeHtml(p.host)}</span>
       <small>${p.x || 0}, ${p.y || 0}</small>
     </div>`).join('');
@@ -1062,11 +1075,11 @@ function writePositions(panels) {
   }
 }
 
-function nextSlot(panels) {
-  const right = panels.reduce((m, p) => Math.max(m, (p.x || 0) + NET_PW), 0);
-  if (right + NET_PW <= NET_MAX_W) return { x: right, y: 0 };
-  const below = panels.reduce((m, p) => Math.max(m, (p.y || 0) + NET_PH), 0);
-  return { x: 0, y: Math.min(below, NET_MAX_H - NET_PH) };
+function nextSlot(panels, added = {}) {
+  const right = panels.reduce((m, p) => Math.max(m, (p.x || 0) + netW(p)), 0);
+  if (right + netW(added) <= NET_MAX_W) return { x: right, y: 0 };
+  const below = panels.reduce((m, p) => Math.max(m, (p.y || 0) + netH(p)), 0);
+  return { x: 0, y: Math.min(below, NET_MAX_H - netH(added)) };
 }
 
 function snapAxis(value, edges) {
@@ -1096,7 +1109,8 @@ function onLayoutPointerDown(e) {
     startX: e.clientX, startY: e.clientY,
     origX: p.x || 0, origY: p.y || 0,
     minX: wall.minX, minY: wall.minY,
-    x: p.x || 0, y: p.y || 0
+    x: p.x || 0, y: p.y || 0,
+    w: netW(p), h: netH(p)
   };
   tile.classList.add('is-dragging');
   tile.addEventListener('pointermove', onLayoutPointerMove);
@@ -1106,21 +1120,22 @@ function onLayoutPointerDown(e) {
 
 function onLayoutPointerMove(e) {
   if (!layoutDrag || e.pointerId !== layoutDrag.pointerId) return;
+  const { w, h } = layoutDrag;
   const others = readAllPanels().filter(p => p.host).filter((_, i) => i !== layoutDrag.index);
   let x = layoutDrag.origX + Math.round((e.clientX - layoutDrag.startX) / NET_SCALE);
   let y = layoutDrag.origY + Math.round((e.clientY - layoutDrag.startY) / NET_SCALE);
-  x = snapAxis(x, others.flatMap(o => [o.x || 0, (o.x || 0) + NET_PW, (o.x || 0) - NET_PW]));
-  y = snapAxis(y, others.flatMap(o => [o.y || 0, (o.y || 0) + NET_PH, (o.y || 0) - NET_PH]));
-  x = Math.max(0, Math.min(NET_MAX_W - NET_PW, x));
-  y = Math.max(0, Math.min(NET_MAX_H - NET_PH, y));
+  x = snapAxis(x, others.flatMap(o => [o.x || 0, (o.x || 0) + netW(o), (o.x || 0) - w]));
+  y = snapAxis(y, others.flatMap(o => [o.y || 0, (o.y || 0) + netH(o), (o.y || 0) - h]));
+  x = Math.max(0, Math.min(NET_MAX_W - w, x));
+  y = Math.max(0, Math.min(NET_MAX_H - h, y));
   layoutDrag.x = x;
   layoutDrag.y = y;
   layoutDrag.tile.style.left = ((x - layoutDrag.minX) * NET_SCALE) + 'px';
   layoutDrag.tile.style.top = ((y - layoutDrag.minY) * NET_SCALE) + 'px';
   const board = document.getElementById('net-layout-board');
   if (board) {
-    const right = ((x - layoutDrag.minX) + NET_PW) * NET_SCALE;
-    const bottom = ((y - layoutDrag.minY) + NET_PH) * NET_SCALE;
+    const right = ((x - layoutDrag.minX) + w) * NET_SCALE;
+    const bottom = ((y - layoutDrag.minY) + h) * NET_SCALE;
     if (parseFloat(board.style.width) < right) board.style.width = right + 'px';
     if (parseFloat(board.style.height) < bottom) board.style.height = bottom + 'px';
   }
@@ -1155,9 +1170,10 @@ function queueLayoutSave() {
 
 function arrangePanels(mode) {
   const panels = readAllPanels().filter(p => p.host);
-  panels.forEach((p, i) => {
-    if (mode === 'stack') { p.x = 0; p.y = i * NET_PH; }
-    else { p.x = i * NET_PW; p.y = 0; }
+  let at = 0;
+  panels.forEach(p => {
+    if (mode === 'stack') { p.x = 0; p.y = at; at += netH(p); }
+    else { p.x = at; p.y = 0; at += netW(p); }
   });
   writePositions(panels);
   renderLayoutBoard();
@@ -1194,7 +1210,7 @@ async function cloneScannedPanel(i) {
     return;
   }
   const rows = readClonePanels().filter(c => c.host.toLowerCase() !== p.host.trim().toLowerCase() || c.port !== port);
-  const slot = nextSlot(readAllPanels());
+  const slot = nextSlot(readAllPanels(), p);
   rows.push({ host: p.host, port, panelId: p.id || '', enabled: true, x: slot.x, y: slot.y });
   renderCloneRows(rows);
   const ok = await applyNetworkConfig(true, { bindOnly: true });

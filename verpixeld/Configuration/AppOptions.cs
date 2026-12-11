@@ -176,7 +176,7 @@ public class NetworkOptions
 
     /// <summary>
     ///     Every panel on the wall. <see cref="NetworkPanelTarget.X"/> / <see cref="NetworkPanelTarget.Y"/>
-    ///     place its 256×128 crop. All zeros is a clone. Empty means "just <see cref="Host"/>".
+    ///     place its crop. All zeros is a clone. Empty means "just <see cref="Host"/>".
     ///     The first enabled entry is mirrored into Host / Port / PanelId so older config and
     ///     <c>Network__Host</c> keep working.
     /// </summary>
@@ -200,7 +200,10 @@ public class NetworkOptions
                 PanelId = p.PanelId?.Trim() ?? "",
                 Enabled = true,
                 X = p.X,
-                Y = p.Y
+                Y = p.Y,
+                Width = p.Width,
+                Height = p.Height,
+                Rgb = p.Rgb
             });
         }
 
@@ -242,7 +245,7 @@ public class NetworkOptions
     public string SeamCorrectionFile { get; set; } = "seam_correction.json";
 }
 
-/// <summary>One RP2350 panel that receives the composed frame.</summary>
+/// <summary>One RP2350 panel or verpixeld receiver that shows its part of the composed frame.</summary>
 public class NetworkPanelTarget
 {
     public string Host { get; set; } = "";
@@ -255,6 +258,26 @@ public class NetworkPanelTarget
 
     /// <summary>Top edge of this panel on the virtual wall, in pixels.</summary>
     public int Y { get; set; }
+
+    /// <summary>Size in pixels as the panel reports it. 0 = not known yet, taken as 256×128.</summary>
+    public int Width { get; set; }
+
+    public int Height { get; set; }
+
+    /// <summary>True for a verpixeld receiver, which takes plain RGB frames instead of panel bit planes.</summary>
+    public bool Rgb { get; set; }
+
+    internal int PixelWidth => Width > 0 ? Math.Min(Width, NetworkWall.MaxWidth) : NetworkWall.PanelWidth;
+    internal int PixelHeight => Height > 0 ? Math.Min(Height, NetworkWall.MaxHeight) : NetworkWall.PanelHeight;
+
+    /// <summary>Take over size and format from what the panel says about itself.</summary>
+    internal void Adopt(PixPlane.PanelAnnouncement found)
+    {
+        Rgb = found.Rgb;
+        if (found.Width <= 0 || found.Height <= 0) return;
+        Width = found.Width;
+        Height = found.Height;
+    }
 }
 
 /// <summary>
