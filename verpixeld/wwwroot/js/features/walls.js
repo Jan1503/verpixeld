@@ -37,9 +37,16 @@ function renderPicker() {
   const picker = document.getElementById('wall-picker');
   if (!picker) return;
   picker.hidden = walls.walls.length === 0 && !WALL_ID;
+  const option = (text, value, selected) => {
+    const o = document.createElement('option');
+    o.textContent = text;
+    o.value = value;
+    o.selected = selected;
+    return o;
+  };
   picker.replaceChildren(
-    new Option(walls.mainName, '', false, !WALL_ID),
-    ...walls.walls.map(w => new Option(w.name, w.id, false, w.id === WALL_ID)));
+    option(walls.mainName, '', !WALL_ID),
+    ...walls.walls.map(w => option(w.name, w.id, w.id === WALL_ID)));
   const name = WALL_ID ? walls.walls.find(w => w.id === WALL_ID)?.name : walls.walls.length ? walls.mainName : '';
   document.title = name ? `${name} – verpixeld` : 'verpixeld - LED Matrix Control';
 }

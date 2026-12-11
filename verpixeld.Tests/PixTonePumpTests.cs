@@ -6,6 +6,11 @@ using Xunit;
 
 namespace verpixeld.Tests;
 
+/// <summary>The pacing tests measure time, so nothing else runs beside them.</summary>
+[CollectionDefinition(nameof(PixTonePumpTests), DisableParallelization = true)]
+public sealed class PacingCollection;
+
+[Collection(nameof(PixTonePumpTests))]
 public class PixTonePumpTests
 {
     /// <summary>A source that delivers a burst, stalls, then delivers the rest (like YouTube through FFmpeg).</summary>
@@ -77,24 +82,29 @@ public class PixTonePumpTests
         using var sender = new PixToneSender("127.0.0.1", port);
         using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
 
+        // Received on a thread of its own: on a small CI machine the thread pool can be busy with other
+        // tests, and a late receiver measured its own delay instead of the sender's.
         var gaps = new List<double>();
-        var receive = Task.Run(async () =>
+        rx.Client.ReceiveTimeout = 200;
+        var receive = new Thread(() =>
         {
             var watch = Stopwatch.StartNew();
             var last = -1.0;
+            var from = new IPEndPoint(IPAddress.Any, 0);
             while (!cts.IsCancellationRequested)
             {
-                try { await rx.ReceiveAsync(cts.Token); }
-                catch (OperationCanceledException) { return; }
+                try { rx.Receive(ref from); }
+                catch (SocketException) { continue; }
                 var now = watch.Elapsed.TotalMilliseconds;
                 if (last >= 0) gaps.Add(now - last);
                 last = now;
             }
-        });
+        }) { IsBackground = true, Priority = ThreadPriority.AboveNormal };
+        receive.Start();
         await sender.PumpAsync(source, cts.Token);
         await Task.Delay(100);
         cts.Cancel();
-        await receive;
+        receive.Join();
 
         Assert.True(gaps.Count > 200, $"only {gaps.Count} packets");
         // Packets every 7.5 ms; the stall falls inside the read-ahead, so no gap near 600 ms.

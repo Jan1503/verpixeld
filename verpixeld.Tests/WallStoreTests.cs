@@ -20,7 +20,7 @@ public sealed class WallStoreTests : IDisposable
 
     public void Dispose() => Directory.Delete(_root, true);
 
-    private static IConfiguration Main(params (string, string?)[] values) => new ConfigurationBuilder()
+    private static IConfiguration MainConfig(params (string, string?)[] values) => new ConfigurationBuilder()
         .AddInMemoryCollection(values.Select(v => KeyValuePair.Create(v.Item1, v.Item2))).Build();
 
     private static NetworkPanelTarget Panel => new() { Host = "10.0.0.5", PanelId = "abc", Width = 384, Height = 192, Rgb = true };
@@ -30,7 +30,7 @@ public sealed class WallStoreTests : IDisposable
     {
         File.WriteAllText(Path.Combine(Config, "network_shares.json"), "[1]");
         var store = Open();
-        var wall = store.Add("  Küche oben ", Panel, Main(
+        var wall = store.Add("  Küche oben ", Panel, MainConfig(
             ("HomeAssistant:Enabled", "true"), ("HomeAssistant:Token", "t"), ("ImageCorrection:Gamma", "2.4"),
             ("Network:Panels:0:Host", "10.0.0.1"), ("Network:Panels:1:Host", "10.0.0.2"),
             ("PixTone:Panels:0:Host", "10.0.0.3"), ("App:DisplayWidth", "512"), ("PATH", "secret")));
@@ -59,15 +59,15 @@ public sealed class WallStoreTests : IDisposable
     public void The_list_survives_a_restart()
     {
         var store = Open();
-        var a = store.Add("Hallway", null, Main());
+        var a = store.Add("Hallway", null, MainConfig());
         store.Rename(a.Id, "Hall");
         store.RenameMain("Office");
-        store.Add("Hallway", null, Main());
+        store.Add("Hallway", null, MainConfig());
         var again = Open();
         Assert.Equal("Office", again.MainName);
         Assert.Equal([new Wall("hallway", "Hall"), new Wall("hallway-2", "Hallway")], again.All);
-        Assert.Throws<ArgumentException>(() => again.Add("hall", null, Main()));
-        Assert.Throws<ArgumentException>(() => again.Add(" ", null, Main()));
+        Assert.Throws<ArgumentException>(() => again.Add("hall", null, MainConfig()));
+        Assert.Throws<ArgumentException>(() => again.Add(" ", null, MainConfig()));
         Assert.Throws<KeyNotFoundException>(() => again.Rename("../x", "x"));
     }
 
@@ -75,12 +75,12 @@ public sealed class WallStoreTests : IDisposable
     public void Removing_keeps_the_files()
     {
         var store = Open();
-        var wall = store.Add("Hallway", null, Main());
+        var wall = store.Add("Hallway", null, MainConfig());
         File.WriteAllText(Path.Combine(store.FolderOf(wall.Id), "Data", "layout.json"), "{}");
         var kept = store.Remove(wall.Id);
         Assert.Empty(store.All);
         Assert.True(File.Exists(Path.Combine(kept, "Data", "layout.json")));
-        Assert.Equal("hallway", store.Add("Hallway", null, Main()).Id);
+        Assert.Equal("hallway", store.Add("Hallway", null, MainConfig()).Id);
     }
 
     [Theory]
