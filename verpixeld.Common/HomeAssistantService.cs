@@ -226,13 +226,14 @@ public sealed class HomeAssistantService
                 await SendAsync(ws, new { id = IdGetStates, type = "get_states" }, ct);
                 await SendAsync(ws, new { id = IdSubEvents, type = "subscribe_events", event_type = "state_changed" }, ct);
                 await SendAsync(ws, new { id = IdSubPersistent, type = "persistent_notification/subscribe" }, ct);
-                for (var i = 0; i < _mqttTopics.Count; i++)
-                    await SendAsync(ws, new { id = IdSubMqtt + i, type = "mqtt/subscribe", topic = _mqttTopics[i] }, ct);
-                if (_mqttTopics.Count > 0) _ = WatchMqttSubscribeAsync(ct);
+                // In the order of their ids: Home Assistant refuses a command whose id is lower than the last one.
                 // Renamed rooms and moved devices show on the panel without a restart.
                 foreach (var (i, ev) in new[] { "area_registry_updated", "floor_registry_updated", "device_registry_updated",
                              "entity_registry_updated" }.Select((e, i) => (i, e)))
                     await SendAsync(ws, new { id = IdSubRegistry + i, type = "subscribe_events", event_type = ev }, ct);
+                for (var i = 0; i < _mqttTopics.Count; i++)
+                    await SendAsync(ws, new { id = IdSubMqtt + i, type = "mqtt/subscribe", topic = _mqttTopics[i] }, ct);
+                if (_mqttTopics.Count > 0) _ = WatchMqttSubscribeAsync(ct);
                 _ = LoadRegistrySoonAsync(TimeSpan.FromSeconds(1), ct);
 
                 _log.LogInformation("Connected (states + persistent notifications + MQTT device)");
