@@ -1134,7 +1134,7 @@ public sealed class PixToneOutputService
 
     private static byte[]? ToCoverRgb565(byte[] encoded)
     {
-        using var bmp = SKBitmap.Decode(encoded);
+        using var bmp = PanelJpeg.Decode(encoded);
         if (bmp == null || bmp.Width < 2 || bmp.Height < 2) return null;
         var info = new SKImageInfo(PixToneProtocol.CoverSize, PixToneProtocol.CoverSize, SKColorType.Bgra8888, SKAlphaType.Premul);
         using var scaled = new SKBitmap(info);

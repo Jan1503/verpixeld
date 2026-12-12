@@ -150,7 +150,7 @@ public static class StationCover
         {
             var bytes = await Http.GetByteArrayAsync(url, ct);
             if (bytes.Length < 16 || bytes.Length > 8 * 1024 * 1024) return null;
-            var bmp = SKBitmap.Decode(bytes);
+            var bmp = PanelJpeg.Decode(bytes);
             if (bmp == null || bmp.Width < 8 || bmp.Height < 8)
             {
                 bmp?.Dispose();

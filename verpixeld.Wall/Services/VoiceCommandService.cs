@@ -941,7 +941,7 @@ public class VoiceCommandService : IDisposable
         _overlay.ClearFeedback();
 
         var imageBytes = Convert.FromBase64String(result.ImageBase64);
-        using var bitmap = SKBitmap.Decode(imageBytes);
+        using var bitmap = PanelJpeg.Decode(imageBytes);
         if (bitmap != null)
             _overlay.ShowImageOverlay(bitmap, DisplayDurationSeconds);
 

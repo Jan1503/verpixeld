@@ -239,7 +239,7 @@ public class AiImageService
         try
         {
             var imageBytes = Convert.FromBase64String(base64Image);
-            using var bitmap = SKBitmap.Decode(imageBytes);
+            using var bitmap = PanelJpeg.Decode(imageBytes);
             if (bitmap == null) return false;
 
             var x = 0;

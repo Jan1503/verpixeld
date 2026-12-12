@@ -40,7 +40,7 @@ public static class DrawingEndpoints
                 var base64Data = imageDataUrl.Contains(",") ? imageDataUrl.Split(',')[1] : imageDataUrl;
                 var imageBytes = Convert.FromBase64String(base64Data);
 
-                using var bitmap = SKBitmap.Decode(imageBytes);
+                using var bitmap = PanelJpeg.Decode(imageBytes);
                 if (bitmap == null)
                     return Results.Json(new ApiResponse<string>(false, Error: "Failed to decode image"));
 

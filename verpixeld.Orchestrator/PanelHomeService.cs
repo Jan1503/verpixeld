@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Text.Json;
 using PixTone;
@@ -29,6 +30,7 @@ public sealed class PanelHomeService
     private readonly HomeAssistantService _ha;
     private readonly ILogger<PanelHomeService> _log;
     private readonly object _gate = new();
+    private readonly ConcurrentDictionary<string, bool> _badPictures = new();
     private readonly string _file;
     private Settings _settings = new();
 
@@ -370,7 +372,15 @@ public sealed class PanelHomeService
         if (index < 0 || index >= cams.Count) return null;
         var cam = cams[index];
         var raw = await _ha.CameraImageAsync(cam, ct);
-        return raw == null ? null : PanelJpeg.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false, enlarge: true);
+        if (raw == null) return null;
+        var jpeg = PanelJpeg.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false, enlarge: true);
+        // Home Assistant answers 200 with something else while a camera restarts; the panels ask several times a
+        // second, so only the change is logged.
+        if (jpeg != null)
+            _badPictures.TryRemove(cam, out _);
+        else if (_badPictures.TryAdd(cam, true))
+            _log.LogWarning("Home Assistant sends no picture for {Camera} ({Bytes} bytes that are none)", cam, raw.Length);
+        return jpeg;
     }
 
     /// <summary>Opens the door, but only while a real ring is recent: a stray request cannot open it.</summary>

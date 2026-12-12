@@ -288,7 +288,7 @@ public static class MediaCover
     {
         try
         {
-            using var bmp = SKBitmap.Decode(image);
+            using var bmp = PanelJpeg.Decode(image);
             if (bmp == null || bmp.Width < 2 || bmp.Height < 2) return null;
             var scale = Math.Min(1f, max / (float)Math.Max(bmp.Width, bmp.Height));
             var w = Math.Max(1, (int)(bmp.Width * scale));

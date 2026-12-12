@@ -12,7 +12,7 @@ public static class AiImageProcessing
 {
     public static byte[] ScaleToDisplayPng(byte[] imageBytes, int destWidth, int destHeight, string? style = null)
     {
-        using var original = SKBitmap.Decode(imageBytes)
+        using var original = PanelJpeg.Decode(imageBytes)
             ?? throw new Exception("Failed to decode generated image");
         using var scaled = ScaleToSize(original, destWidth, destHeight, PosterizeLevelsForStyle(style));
         using var image = SKImage.FromBitmap(scaled);

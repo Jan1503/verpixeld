@@ -5,9 +5,21 @@ namespace verpixeld.Common;
 /// <summary>Any picture as a JPEG the panels can decode: at most width x height, or exactly that with <c>cover</c>.</summary>
 public static class PanelJpeg
 {
+    /// <summary>
+    ///     The picture, or null when the bytes are none: <c>SKBitmap.Decode(byte[])</c> throws then instead of
+    ///     returning null.
+    /// </summary>
+    public static SKBitmap? Decode(byte[] encoded)
+    {
+        using var data = SKData.CreateCopy(encoded);
+        using var codec = SKCodec.Create(data);
+        return codec == null ? null : SKBitmap.Decode(codec);
+    }
+
+    /// <summary>Null when the bytes are no picture.</summary>
     public static byte[]? Encode(byte[] encoded, int width, int height, bool cover, bool enlarge = false)
     {
-        using var bmp = SKBitmap.Decode(encoded);
+        using var bmp = Decode(encoded);
         if (bmp == null || bmp.Width < 1 || bmp.Height < 1) return null;
         SKRect srcRect, dstRect;
         int outW, outH;
