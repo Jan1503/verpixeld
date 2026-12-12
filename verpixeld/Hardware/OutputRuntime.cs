@@ -98,7 +98,7 @@ public sealed class OutputRuntime : IMatrixRenderer, IDisposable
         {
             var fallback = string.IsNullOrWhiteSpace(Network.Host) ? "simulation" : "network";
             Console.WriteLine(
-                $"[OUTPUT] GPIO is not available in a container; using {fallback} " +
+                $"[OUTPUT] GPIO is not available to this wall; using {fallback} " +
                 $"(set App__OutputMode=network and Network__Host=<panel-ip>).");
             Mode = fallback;
             App.OutputMode = fallback;

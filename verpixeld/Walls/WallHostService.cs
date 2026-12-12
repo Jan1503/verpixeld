@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
 
 namespace verpixeld.Walls;
 
@@ -135,9 +136,7 @@ public sealed class WallHostService : IDisposable
         };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "verpixeld.dll"));
-        info.Environment[WallProcess.IdVariable] = r.Wall.Id;
-        info.Environment[WallProcess.NameVariable] = r.Wall.Name;
-        info.Environment[WallProcess.PortVariable] = r.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        info.ArgumentList.Add(WallProcess.Argument);
 
         var process = new Process { StartInfo = info };
         void Print(object _, DataReceivedEventArgs e)
@@ -149,6 +148,9 @@ public sealed class WallHostService : IDisposable
         process.Start();
         process.BeginOutputReadLine();
         process.BeginErrorReadLine();
+        var start = new WallStart(r.Wall.Id, r.Wall.Name, r.Port, AppContext.BaseDirectory, HaNames.For(r.Wall.Id), LocalOutputs: false);
+        process.StandardInput.WriteLine(JsonSerializer.Serialize(start));   // plain ASCII, no encoding to agree on
+        process.StandardInput.Flush();
         return process;
     }
 

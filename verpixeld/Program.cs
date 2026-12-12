@@ -16,7 +16,17 @@ public class Program
 
     public static async Task Main(string[] args)
     {
-        if (WallScope.IsExtra) Console.OutputEncoding = new System.Text.UTF8Encoding(false);   // read by the main host
+        if (args.Contains(WallProcess.Argument))
+        {
+            Console.OutputEncoding = new System.Text.UTF8Encoding(false);   // read by whoever started us
+            var line = await Console.In.ReadLineAsync() ?? throw new InvalidOperationException("No start message on standard input.");
+            WallScope.Use(System.Text.Json.JsonSerializer.Deserialize<WallStart>(line)!);
+        }
+        await RunAsync(args);   // a method of its own: paths must not be looked up before the wall is known
+    }
+
+    private static async Task RunAsync(string[] args)
+    {
         ParseCommandLineArgs(args);
         AppPaths.EnsureDirectories();
 
@@ -83,7 +93,7 @@ public class Program
         app.Services.GetRequiredService<PanelHomeService>();
         app.Services.GetRequiredService<verpixeld.Services.HaAudioDevice>();
 
-        if (WallScope.IsExtra) StopWithMainHost(lifetime);
+        if (WallScope.Managed) StopWithManager(lifetime);
 
         app.MapHealthChecks("/health", new HealthCheckOptions
         {
@@ -145,7 +155,7 @@ public class Program
 
             await app.Services.GetRequiredService<StartupService>().ShowIntroAsync();
             await app.Services.GetRequiredService<HostOrchestrator>().StartLocalModeAsync();
-            if (!WallScope.IsExtra) app.Services.GetRequiredService<WallHostService>().StartAll();
+            if (!WallScope.Managed) app.Services.GetRequiredService<WallHostService>().StartAll();
             await app.WaitForShutdownAsync(shutdownCts.Token);
         }
         finally
@@ -155,20 +165,20 @@ public class Program
         }
     }
 
-    /// <summary>The main host holds our standard input open; it closes when we should stop or the host is gone.</summary>
-    private static void StopWithMainHost(IHostApplicationLifetime lifetime)
+    /// <summary>Our manager holds our standard input open; it closes when we should stop or the manager is gone.</summary>
+    private static void StopWithManager(IHostApplicationLifetime lifetime)
     {
         var watch = new Thread(() =>
         {
             while (Console.In.ReadLine() != null) { }
             lifetime.StopApplication();
-        }) { IsBackground = true, Name = "main-host-watch" };
+        }) { IsBackground = true, Name = "manager-watch" };
         watch.Start();
     }
 
     private static void StopRuntime(IServiceProvider sp)
     {
-        if (!WallScope.IsExtra) TryStop(() => sp.GetRequiredService<WallHostService>().Dispose());
+        if (!WallScope.Managed) TryStop(() => sp.GetRequiredService<WallHostService>().Dispose());
         try
         {
             sp.GetRequiredService<PulseAudioEventService>().StopAsync(CancellationToken.None).GetAwaiter().GetResult();
@@ -287,8 +297,8 @@ public class Program
             EnvironmentName = envName
         });
 
-        if (WallScope.IsExtra)
-            // Its own file only: the image defaults and environment describe the main wall.
+        if (WallScope.Managed)
+            // Its own file only. The image defaults and the environment went into it when the wall was set up.
             builder.Configuration
                 .AddJsonFile(AppPaths.AppSettingsOverlay, optional: false, reloadOnChange: false)
                 .AddInMemoryCollection(new Dictionary<string, string?>

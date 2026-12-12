@@ -96,12 +96,12 @@ public sealed class WallStoreTests : IDisposable
     }
 
     [Fact]
-    public void Home_Assistant_names_of_the_main_wall_stay()
+    public void Home_Assistant_names_stay_as_they_were()
     {
-        Assert.Equal("verpixeld_wall_layout", WallScope.HaId("verpixeld_wall_layout", null));
-        Assert.Equal("verpixeld_hall_way_wall_layout", WallScope.HaId("verpixeld_wall_layout", "hall-way"));
-        Assert.Equal("verpixeld/wall", WallScope.Topic("wall", null));
-        Assert.Equal("verpixeld/walls/hallway/wall", WallScope.Topic("wall", "hallway"));
-        Assert.False(WallScope.IsExtra);
+        Assert.Equal("verpixeld_wall_layout", WallScope.HaId("verpixeld_wall_layout", HaNames.Original));
+        Assert.Equal("verpixeld_hall_way_wall_layout", WallScope.HaId("verpixeld_wall_layout", HaNames.For("hall-way")));
+        Assert.Equal("verpixeld/wall", WallScope.Topic("wall", HaNames.Original));
+        Assert.Equal("verpixeld/walls/hallway/wall", WallScope.Topic("wall", HaNames.For("hallway")));
+        Assert.False(WallScope.Managed);
     }
 }

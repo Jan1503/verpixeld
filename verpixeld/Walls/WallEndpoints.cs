@@ -32,7 +32,7 @@ public static class WallEndpoints
 
     public static void MapWallEndpoints(this WebApplication app)
     {
-        if (WallScope.IsExtra) return;
+        if (WallScope.Managed) return;
         var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WallEndpoints));
         var store = app.Services.GetRequiredService<WallStore>();
         var host = app.Services.GetRequiredService<WallHostService>();

@@ -44,7 +44,7 @@ public static class SystemEndpoints
                 (long)uptime.TotalSeconds,
                 $"{uptime.Days}d {uptime.Hours}h {uptime.Minutes}m",
                 fps > 0 ? $"{fps:F1}" : "--",
-                AppPaths.NetworkOnly
+                !AppPaths.OwnsMachine
             );
             return ApiResponse.Ok(status);
         });
@@ -54,9 +54,9 @@ public static class SystemEndpoints
         {
             try
             {
-                if (AppPaths.NetworkOnly)
+                if (!AppPaths.OwnsMachine)
                 {
-                    Log.LogInformation("Container restart requested — stopping the process");
+                    Log.LogInformation("Restart requested — stopping the process");
                     _ = Task.Run(async () =>
                     {
                         await Task.Delay(800);
@@ -65,7 +65,7 @@ public static class SystemEndpoints
                     return ApiResponse.Ok(new
                     {
                         mode = "container",
-                        message = Walls.WallScope.IsExtra
+                        message = Walls.WallScope.Managed
                             ? "This wall is restarting."
                             : "Container is restarting. Docker will bring the process back if restart is unless-stopped."
                     });

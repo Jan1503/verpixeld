@@ -22,9 +22,9 @@ public static class AppSettingsStore
     public static string BundledPath => AppPaths.AppSettingsBundled;
     public static string OverlayPath => AppPaths.AppSettingsOverlay;
 
-    private static bool UsesOverlay => AppPaths.RunningInContainer() || WallScope.IsExtra;
+    private static bool UsesOverlay => AppPaths.RunningInContainer() || WallScope.Managed;
 
-    /// <summary>Where GUI saves go. Config volume in a container; next to the DLL on the Pi; an extra wall has its own.</summary>
+    /// <summary>Where GUI saves go. Config volume in a container; next to the DLL on the Pi; a managed wall has its own.</summary>
     public static string ConfigPath =>
         UsesOverlay ? OverlayPath : BundledPath;
 

@@ -37,8 +37,8 @@ public static class PublicAddress
     {
         if (request.Headers.ContainsKey(ProxyHeader)) return;
         if (!(request.Path == "/" || request.Path.StartsWithSegments("/index.html"))) return;
-        // An extra wall is opened through the main host, which says under which address.
-        var url = Walls.WallScope.IsExtra
+        // A managed wall is opened through the process that manages it, which says under which address.
+        var url = Walls.WallScope.Managed
             ? request.Headers[WallProcess.AddressHeader].FirstOrDefault()
             : FromRequest(request.Scheme, request.Host.Value);
         if (url == null || url == _url) return;

@@ -917,11 +917,11 @@ public class AiImageService
         {
             if (!Directory.Exists(_galleryDir)) return new();
             return Directory.GetFiles(_galleryDir, "*.png")
-                .OrderByDescending(f => File.GetCreationTime(f))
+                .OrderByDescending(f => File.GetLastWriteTime(f))
                 .Select(f => (object)new
                 {
                     filename = Path.GetFileName(f),
-                    createdAt = File.GetCreationTime(f).ToString("o"),
+                    createdAt = File.GetLastWriteTime(f).ToString("o"),
                     sizeKb = new FileInfo(f).Length / 1024
                 })
                 .ToList();

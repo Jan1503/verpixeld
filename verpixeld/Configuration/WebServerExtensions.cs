@@ -28,9 +28,9 @@ public static class WebServerExtensions
             // Allow large file uploads (500MB) for demo videos
             serverOptions.Limits.MaxRequestBodySize = 500 * 1024 * 1024; // 500MB
 
-            if (Walls.WallScope.IsExtra)
+            if (Walls.WallScope.Managed)
             {
-                // Reached through the main host only.
+                // Reached through the process that manages the walls only.
                 serverOptions.Listen(System.Net.IPAddress.Loopback, httpPort, o => o.Protocols = HttpProtocols.Http1);
                 return;
             }

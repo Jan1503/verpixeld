@@ -35,8 +35,9 @@ Import `docker/verpixeld-nas.tar` in Portainer (Images → Import), then recreat
 
 ## Display / network wall
 
-- One process, one `CanvasManager`, one `OutputRuntime`, one wall. Extra walls are extra processes (`Walls/`): `WallHostService` starts them with `VERPIXELD_WALL`, `WallEndpoints` forwards `/wall/{id}/…`, `WallScope` tells a process which wall it is. Take paths from `AppPaths`, never from `AppContext.BaseDirectory`, or walls share a file; Home Assistant ids and topics go through `WallScope.HaId` / `Topic`; in the page use `API_BASE` for every address and `wallKey()` for browser storage that names layouts or canvases.
-- An extra wall reads only its own `Data/Walls/<id>/Config/appsettings.json`, not the image defaults or the environment.
+- One process, one `CanvasManager`, one `OutputRuntime`, one wall. Extra walls are extra processes (`Walls/`): `WallHostService` starts them with `--wall` and writes a `WallStart` (id, name, port, folder, Home Assistant names, local outputs) as one JSON line to their standard input, `WallEndpoints` forwards `/wall/{id}/…`, `WallScope` tells a process which wall it is. Take paths from `AppPaths`, never from `AppContext.BaseDirectory`, or walls share a file; Home Assistant ids and topics go through `WallScope.HaId` / `Topic`; in the page use `API_BASE` for every address and `wallKey()` for browser storage that names layouts or canvases.
+- A managed wall (`WallScope.Managed`) reads only its own `Data/Walls/<id>/Config/appsettings.json`, not the image defaults or the environment.
+- `WallMigration` copies the host's own wall to `Data/Walls/<id>/` and writes `Config/orchestrator.json`. It is tested but not called yet: that comes with the orchestrator program. Nothing may ask whether a wall is "the main one"; what differs between walls is in `WallStart`.
 - An RP2350 panel is 256×128 PixPlane bit-planes; a `verpixeld-receiver` (Pi) takes plain RGB in its own size (`NetworkPanelTarget.Rgb`). The virtual wall is the bounding box of placed panels; the host crops each panel's part.
 - Same origin on every panel = clone. Gaps stay black. Overlap is allowed.
 - `CanvasManager.Resize` can change the composite live. Overlay canvases (MediaPlayer, HA toast, voice, camera, startup) follow the wall. User canvases keep their size — stretch them in Studio.
