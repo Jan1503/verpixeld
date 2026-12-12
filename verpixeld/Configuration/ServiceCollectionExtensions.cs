@@ -242,8 +242,10 @@ public static class ServiceCollectionExtensions
         {
             var ha = configuration.GetSection(HomeAssistantOptions.SectionName).Get<HomeAssistantOptions>()
                      ?? new HomeAssistantOptions();
-            return new HomeAssistantService(ha, sp.GetRequiredService<ILogger<HomeAssistantService>>());
+            return new HomeAssistantService(ha, [HaWallDevice.TopicPrefix + "/#", HaAudioDevice.TopicPrefix + "/#"],
+                sp.GetRequiredService<ILogger<HomeAssistantService>>());
         });
+        services.AddHostedService<HaBridgeFeed>();
 
         services.AddSingleton(sp =>
         {
@@ -260,7 +262,7 @@ public static class ServiceCollectionExtensions
         {
             var ha = sp.GetRequiredService<HomeAssistantService>();
             var httpPort = configuration.GetSection(WebServerOptions.SectionName).GetValue("HttpPort", 5000);
-            var device = new HaWallDevice(
+            return new HaWallDevice(
                 ha,
                 sp.GetRequiredService<CanvasManager>(),
                 sp.GetRequiredService<INightModeManager>(),
@@ -271,8 +273,6 @@ public static class ServiceCollectionExtensions
                     var ip = StartupService.GetLocalIPAddress();
                     return ip == null ? null : $"http://{ip}:{httpPort}";
                 }, sp.GetRequiredService<ILogger<HaWallDevice>>());
-            ha.WallDevice = device;
-            return device;
         });
 
         services.AddSingleton(sp =>

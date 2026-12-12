@@ -11,6 +11,8 @@ verpixeld-panel/     RP2350 + W6300 firmware
 verpixeld-receiver/  C++ receiver for a Pi with a HUB75 wall (picture, sound as a PixTone board, USB camera as MJPEG)
 ```
 
+Projects in this repo: `verpixeld.Contracts` (names and messages between the process that manages the walls and a wall; no references), `verpixeld.Common` (logging, `ApiResponse`, certificate, Home Assistant client; must not reference CanvasManagement), `verpixeld` (the host). `ProjectBoundaryTests` checks the references. `verpixeld.Tests/Baseline` lists every route and Home Assistant id; a wanted change there is recorded with `VERPIXELD_UPDATE_BASELINE=1`. Routes are mapped in `WebApi/EndpointMap.cs`. `HomeAssistantService` keeps the states; `HaBridgeFeed` hands them to the extensions (`HomeAssistantBridge`).
+
 Do not flash firmware unless the user asks. Do not commit `docker/verpixeld-nas.tar`.
 
 ## Hosts

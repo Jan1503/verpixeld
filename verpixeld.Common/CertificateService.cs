@@ -3,9 +3,8 @@ using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Security.Cryptography;
 using System.Security.Cryptography.X509Certificates;
-using verpixeld.Configuration;
 
-namespace verpixeld.Services;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     Service for managing SSL certificates for HTTPS.
@@ -24,9 +23,9 @@ public class CertificateService
     /// <summary>The currently loaded certificate (null if unavailable).</summary>
     public X509Certificate2? CurrentCertificate { get; private set; }
 
-    public CertificateService(string? certPath = null, string? password = null)
+    public CertificateService(string certPath, string? password = null)
     {
-        CertificatePath = certPath ?? AppPaths.Certificate;
+        CertificatePath = certPath;
         CertificatePassword = password ?? DefaultPassword;
     }
 

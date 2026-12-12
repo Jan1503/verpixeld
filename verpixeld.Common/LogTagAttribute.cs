@@ -1,4 +1,4 @@
-namespace verpixeld;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     The tag a class's log lines start with (<c>[ROTATE]</c>), when it should not be derived from the class

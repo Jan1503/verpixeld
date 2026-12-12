@@ -19,6 +19,8 @@
 
   <ItemGroup>
     <Using Include="Xunit" />
+    <Using Include="verpixeld.Common" />
+    <Using Include="verpixeld.Contracts" />
   </ItemGroup>
 
   <!-- The stock filters, as the host finds them: a plugin DLL in Filters/ next to it (endpoint tests use them). -->

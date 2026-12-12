@@ -7,21 +7,14 @@ namespace verpixeld.Walls;
 /// </summary>
 public static class WallScope
 {
-    public const string IdVariable = "VERPIXELD_WALL";
-    public const string NameVariable = "VERPIXELD_WALL_NAME";
-    public const string PortVariable = "VERPIXELD_WALL_PORT";
-
-    /// <summary>The proxy tells an extra wall under which address its page was opened.</summary>
-    public const string AddressHeader = "X-Wall-Address";
-
     /// <summary>Null in the main host.</summary>
     public static string? Id { get; } = ReadId();
 
     public static bool IsExtra => Id != null;
 
-    public static string Name { get; } = Environment.GetEnvironmentVariable(NameVariable) is { Length: > 0 } n ? n : Id ?? "";
+    public static string Name { get; } = Environment.GetEnvironmentVariable(WallProcess.NameVariable) is { Length: > 0 } n ? n : Id ?? "";
 
-    public static int Port { get; } = int.TryParse(Environment.GetEnvironmentVariable(PortVariable), out var p) ? p : 0;
+    public static int Port { get; } = int.TryParse(Environment.GetEnvironmentVariable(WallProcess.PortVariable), out var p) ? p : 0;
 
     /// <summary>"verpixeld_wall" stays as it is for the main wall and becomes "verpixeld_hallway_wall" for an extra one.</summary>
     public static string HaId(string id) => HaId(id, Id);
@@ -44,8 +37,8 @@ public static class WallScope
 
     private static string? ReadId()
     {
-        var id = Environment.GetEnvironmentVariable(IdVariable);
+        var id = Environment.GetEnvironmentVariable(WallProcess.IdVariable);
         if (string.IsNullOrEmpty(id)) return null;
-        return ValidId(id) ? id : throw new InvalidOperationException($"{IdVariable}: '{id}' is not a wall id");
+        return ValidId(id) ? id : throw new InvalidOperationException($"{WallProcess.IdVariable}: '{id}' is not a wall id");
     }
 }

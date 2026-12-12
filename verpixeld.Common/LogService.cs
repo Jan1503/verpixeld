@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Text;
 using System.Threading.Channels;
 
-namespace verpixeld.Services;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     The host's log: a ring buffer the web page streams from, fed by <see cref="HostLoggerProvider"/>

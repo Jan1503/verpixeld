@@ -1,4 +1,3 @@
-using CanvasManagement.Interfaces;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
@@ -18,6 +17,7 @@ public static class PanelHomeEndpoints
     public static void MapPanelHomeEndpoints(this WebApplication app)
     {
         var home = app.Services.GetRequiredService<PanelHomeService>();
+        var ha = app.Services.GetRequiredService<HomeAssistantService>();
         var group = app.MapGroup("/api/panel/home");
 
         group.MapGet("", () => Results.Json(new
@@ -98,7 +98,7 @@ public static class PanelHomeEndpoints
         {
             success = true,
             chosen = home.DoorCameras(),
-            cameras = HomeAssistantBridge.All().Select(e => e.EntityId)
+            cameras = ha.States.All().Select(e => e.EntityId)
                 .Where(x => x.StartsWith("camera.", StringComparison.Ordinal))
                 .Select(x => new { id = x, name = home.CameraName(x) })
                 .OrderBy(c => c.name, StringComparer.OrdinalIgnoreCase)

@@ -30,7 +30,7 @@ public static class OutputSettingsEndpoints
 
         group.MapGet("/outputs", () =>
         {
-            try { return ApiResponse.Ok(BuildSnapshot(output, homeAssistant)); }
+            try { return ApiResponse.Ok(BuildSnapshot(output, homeAssistant, app.Services.GetRequiredService<HaWallDevice>())); }
             catch (Exception ex) { return ApiResponse.Error(ex); }
         });
 
@@ -280,7 +280,7 @@ public static class OutputSettingsEndpoints
                     toast = ToastDto(next.Toast),
                     exposeDevice = next.ExposeDevice,
                     mqtt = homeAssistant?.MqttAvailable ?? false,
-                    device = homeAssistant?.WallDevice?.Status(),
+                    device = app.Services.GetRequiredService<HaWallDevice>().Status(),
                     reconnected
                 }, reconnected
                     ? "Home Assistant reconnecting with the new settings."
@@ -305,14 +305,14 @@ public static class OutputSettingsEndpoints
                     fonts = BdfFonts(),
                     exposeDevice = ha.ExposeDevice,
                     mqtt = homeAssistant?.MqttAvailable ?? false,
-                    device = homeAssistant?.WallDevice?.Status()
+                    device = app.Services.GetRequiredService<HaWallDevice>().Status()
                 });
             }
             catch (Exception ex) { return ApiResponse.Error(ex); }
         });
     }
 
-    internal static object BuildSnapshot(OutputRuntime output, HomeAssistantService? homeAssistant)
+    internal static object BuildSnapshot(OutputRuntime output, HomeAssistantService? homeAssistant, HaWallDevice? wallDevice)
     {
         var ha = homeAssistant?.Snapshot() ?? new HomeAssistantOptions();
         var net = output.As<NetworkMatrixRenderer>();
@@ -362,7 +362,7 @@ public static class OutputSettingsEndpoints
                 fonts = BdfFonts(),
                 exposeDevice = ha.ExposeDevice,
                 mqtt = homeAssistant?.MqttAvailable ?? false,
-                device = homeAssistant?.WallDevice?.Status()
+                device = wallDevice?.Status()
             }
         };
     }

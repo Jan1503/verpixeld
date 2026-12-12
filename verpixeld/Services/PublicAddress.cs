@@ -39,7 +39,7 @@ public static class PublicAddress
         if (!(request.Path == "/" || request.Path.StartsWithSegments("/index.html"))) return;
         // An extra wall is opened through the main host, which says under which address.
         var url = Walls.WallScope.IsExtra
-            ? request.Headers[Walls.WallScope.AddressHeader].FirstOrDefault()
+            ? request.Headers[WallProcess.AddressHeader].FirstOrDefault()
             : FromRequest(request.Scheme, request.Host.Value);
         if (url == null || url == _url) return;
         lock (Gate)

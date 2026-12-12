@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace verpixeld.WebApi;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     Standardised API response helpers.

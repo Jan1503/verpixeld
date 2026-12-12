@@ -1,4 +1,4 @@
-namespace verpixeld.Configuration;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     General-purpose file I/O utilities.

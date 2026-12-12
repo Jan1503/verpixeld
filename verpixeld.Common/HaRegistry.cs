@@ -1,6 +1,6 @@
 using System.Text.Json;
 
-namespace verpixeld.Services;
+namespace verpixeld.Common;
 
 /// <summary>One HA area (room) and the floor it is on.</summary>
 public sealed record HaArea(string Id, string Name, string? FloorId);

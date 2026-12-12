@@ -135,9 +135,9 @@ public sealed class WallHostService : IDisposable
         };
         if (Path.GetFileNameWithoutExtension(info.FileName).Equals("dotnet", StringComparison.OrdinalIgnoreCase))
             info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "verpixeld.dll"));
-        info.Environment[WallScope.IdVariable] = r.Wall.Id;
-        info.Environment[WallScope.NameVariable] = r.Wall.Name;
-        info.Environment[WallScope.PortVariable] = r.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
+        info.Environment[WallProcess.IdVariable] = r.Wall.Id;
+        info.Environment[WallProcess.NameVariable] = r.Wall.Name;
+        info.Environment[WallProcess.PortVariable] = r.Port.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
         var process = new Process { StartInfo = info };
         void Print(object _, DataReceivedEventArgs e)

@@ -1,0 +1,162 @@
+using System.Collections.Concurrent;
+using System.Net.WebSockets;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
+
+namespace verpixeld.Tests.Baseline;
+
+/// <summary>
+///     A small Home Assistant on a free loopback port: login, states, history and the websocket commands
+///     verpixeld uses. Keeps every MQTT message it was asked to publish.
+/// </summary>
+internal sealed class FakeHomeAssistant : IAsyncDisposable
+{
+    public const string Token = "test-token";
+
+    private readonly WebApplication _app;
+    private volatile WebSocket? _socket;
+    private readonly SemaphoreSlim _send = new(1, 1);
+
+    public ConcurrentQueue<(string Topic, string Payload)> Published { get; } = new();
+    public ConcurrentQueue<string> Subscribed { get; } = new();
+    public int Connections;
+
+    /// <summary>The answer to get_states.</summary>
+    public JsonArray States { get; } = [];
+
+    /// <summary>The answer to the history request, as [[...]].</summary>
+    public string History { get; set; } = "[]";
+
+    public string Url { get; private set; } = "";
+
+    private FakeHomeAssistant()
+    {
+        var builder = WebApplication.CreateSlimBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        _app = builder.Build();
+        _app.UseWebSockets();
+        _app.Map("/api/websocket", async (HttpContext context) =>
+        {
+            using var socket = await context.WebSockets.AcceptWebSocketAsync();
+            await ServeAsync(socket);
+        });
+        _app.MapGet("/api/history/period/{start}", () => Results.Text(History, "application/json"));
+    }
+
+    public static async Task<FakeHomeAssistant> StartAsync()
+    {
+        var fake = new FakeHomeAssistant();
+        await fake._app.StartAsync();
+        fake.Url = fake._app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();
+        return fake;
+    }
+
+    public static JsonObject State(string id, string state, params (string Key, JsonNode? Value)[] attributes) => new()
+    {
+        ["entity_id"] = id,
+        ["state"] = state,
+        ["attributes"] = new JsonObject(attributes.Select(a => KeyValuePair.Create(a.Key, a.Value)))
+    };
+
+    /// <summary>Sends an event, as Home Assistant does after subscribe_events and the other subscriptions.</summary>
+    public Task SendEventAsync(JsonObject e) => SendAsync(new JsonObject { ["id"] = 2, ["type"] = "event", ["event"] = e });
+
+    public Task ChangeStateAsync(JsonObject state, string? old = null) => SendEventAsync(new JsonObject
+    {
+        ["event_type"] = "state_changed",
+        ["data"] = new JsonObject
+        {
+            ["new_state"] = state,
+            ["old_state"] = old == null ? null : new JsonObject { ["state"] = old }
+        }
+    });
+
+    /// <summary>Ends the connection without a goodbye, as a restart does.</summary>
+    public void Drop() => _socket?.Abort();
+
+    private async Task SendAsync(JsonObject message)
+    {
+        if (_socket is not { } socket) return;
+        await _send.WaitAsync();
+        try
+        {
+            await socket.SendAsync(Encoding.UTF8.GetBytes(message.ToJsonString()), WebSocketMessageType.Text, true, default);
+        }
+        finally
+        {
+            _send.Release();
+        }
+    }
+
+    private async Task ServeAsync(WebSocket socket)
+    {
+        _socket = socket;
+        try
+        {
+            await SendAsync(new JsonObject { ["type"] = "auth_required" });
+            var login = await ReceiveAsync(socket);
+            if ((string?)login?["access_token"] != Token)
+            {
+                await SendAsync(new JsonObject { ["type"] = "auth_invalid" });
+                return;
+            }
+            await SendAsync(new JsonObject { ["type"] = "auth_ok" });
+            Interlocked.Increment(ref Connections);
+            while (await ReceiveAsync(socket) is { } command) await AnswerAsync(command);
+        }
+        catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException or IOException)
+        {
+            // the client is gone
+        }
+    }
+
+    private async Task AnswerAsync(JsonObject command)
+    {
+        var id = (int)command["id"]!;
+        var type = (string)command["type"]!;
+        if (type == "ping")
+        {
+            await SendAsync(new JsonObject { ["id"] = id, ["type"] = "pong" });
+            return;
+        }
+
+        if (type == "mqtt/subscribe") Subscribed.Enqueue((string)command["topic"]!);
+        if (type == "call_service" && (string?)command["domain"] == "mqtt")
+            Published.Enqueue(((string)command["service_data"]!["topic"]!, (string)command["service_data"]!["payload"]!));
+        await SendAsync(new JsonObject
+        {
+            ["id"] = id,
+            ["type"] = "result",
+            ["success"] = true,
+            ["result"] = type == "get_states" ? States.DeepClone() : type.EndsWith("/list", StringComparison.Ordinal) ? new JsonArray() : null
+        });
+    }
+
+    private static async Task<JsonObject?> ReceiveAsync(WebSocket socket)
+    {
+        var buffer = new byte[8192];
+        using var message = new MemoryStream();
+        WebSocketReceiveResult part;
+        do
+        {
+            part = await socket.ReceiveAsync(buffer, default);
+            if (part.MessageType == WebSocketMessageType.Close) return null;
+            message.Write(buffer, 0, part.Count);
+        } while (!part.EndOfMessage);
+        return JsonNode.Parse(message.ToArray())!.AsObject();
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        Drop();
+        await _app.StopAsync(new CancellationTokenSource(TimeSpan.FromSeconds(2)).Token);
+        await _app.DisposeAsync();
+    }
+}

@@ -7,7 +7,7 @@ namespace verpixeld.WebApi;
 /// <summary>
 ///     Read-only endpoints for discovering Home Assistant entities (to find exact entity ids when configuring
 ///     an HA Sensor tile) and checking the connection status. The live data comes from the in-process
-///     <see cref="HomeAssistantBridge" />, populated by <c>HomeAssistantService</c>.
+///     <see cref="HomeAssistantBridge" />, populated by <see cref="HaBridgeFeed" />.
 /// </summary>
 public static class HomeAssistantEndpoints
 {
@@ -20,16 +20,11 @@ public static class HomeAssistantEndpoints
                 connected = HomeAssistantBridge.Connected,
                 entityCount = HomeAssistantBridge.All().Count,
                 mqtt = homeAssistant?.MqttAvailable ?? false,
-                device = homeAssistant?.WallDevice?.Status()
+                device = app.Services.GetRequiredService<HaWallDevice>().Status()
             })));
 
         app.MapGet("/api/homeassistant/device", () =>
-        {
-            var d = homeAssistant?.WallDevice?.Status();
-            return d == null
-                ? ApiResponse.Fail("Wall device is not running")
-                : ApiResponse.Ok(d);
-        });
+            ApiResponse.Ok(app.Services.GetRequiredService<HaWallDevice>().Status()));
 
         // List known entities. ?q= searches name/id; ?domain=sensor limits to that HA domain.
         app.MapGet("/api/homeassistant/entities", (string? q, string? domain) =>

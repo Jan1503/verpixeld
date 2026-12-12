@@ -58,6 +58,7 @@ public sealed class HaWallDevice : IDisposable
         _configUrl = configUrl;
         _ha.MqttMessage += OnMqtt;
         _ha.DeviceChannelReady += OnChannelReady;
+        _ha.SettingsChanged += OnChannelReady;
         HomeAssistantBridge.Notification += OnToast;
         _timer = new System.Threading.Timer(_ =>
         {
@@ -459,6 +460,7 @@ public sealed class HaWallDevice : IDisposable
         HomeAssistantBridge.Notification -= OnToast;
         _ha.MqttMessage -= OnMqtt;
         _ha.DeviceChannelReady -= OnChannelReady;
+        _ha.SettingsChanged -= OnChannelReady;
         _timer?.Dispose();
         _timer = null;
         try

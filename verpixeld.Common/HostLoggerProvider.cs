@@ -1,4 +1,4 @@
-namespace verpixeld.Services;
+namespace verpixeld.Common;
 
 /// <summary>
 ///     The host's <see cref="ILoggerProvider"/>: one line per message in the format the log has always had,
@@ -22,7 +22,9 @@ public sealed class HostLoggerProvider(LogService log) : ILoggerProvider
     internal static string Tag(string category)
     {
         if (!category.StartsWith("verpixeld", StringComparison.Ordinal)) return category;
-        var type = typeof(HostLoggerProvider).Assembly.GetType(category);
+        var type = AppDomain.CurrentDomain.GetAssemblies()
+            .Where(a => a.GetName().Name?.StartsWith("verpixeld", StringComparison.Ordinal) == true)
+            .Select(a => a.GetType(category)).FirstOrDefault(t => t != null);
         if (type?.GetCustomAttributes(typeof(LogTagAttribute), false).FirstOrDefault() is LogTagAttribute tagged)
             return tagged.Tag;
         var name = category[(category.LastIndexOf('.') + 1)..];

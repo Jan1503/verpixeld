@@ -77,46 +77,11 @@ public class Program
             webServerOptions.HttpsPort,
             webServerOptions.EnableHttps);
         app.UseDisplayStaticFiles();
-        app.MapUtilityEndpoints();
-
-        app.MapDisplayEndpointsWithContext();
-        app.MapLayoutEndpoints();
-        app.MapBrightnessEndpoints();
-        app.MapNightModeEndpoints();
-        app.MapScheduleEndpoints();
-        app.MapMediaPlayerEndpoints();
-        app.MapNetworkShareEndpoints();
-        app.MapYouTubeEndpoints();
-        app.MapFavoritesEndpoints();
-        app.MapAudioEndpoints();
-        app.MapRadioEndpoints();
+        app.MapVerpixeldEndpoints();
         // The audio board panel works without a page open; start its bridge now.
         app.Services.GetRequiredService<verpixeld.MediaPlayer.Audio.PanelBridgeService>();
         app.Services.GetRequiredService<PanelHomeService>();
         app.Services.GetRequiredService<verpixeld.Services.HaAudioDevice>();
-        app.MapVisualizerEndpoints();
-        app.MapSettingsEndpoints();
-        app.MapOutputSettingsEndpoints();
-        app.MapImageCorrectionEndpoints();
-        app.MapNetworkConfigEndpoints();
-        app.MapSeamEndpoints();
-        app.MapLogEndpoints();
-        app.MapAlertEndpoints();
-        app.MapAiEndpoints();
-        app.MapVoiceEndpoints();
-        app.MapMusicSearchEndpoints();
-        app.MapMusicQueueEndpoints();
-        app.MapWeatherEndpoints();
-        app.MapCameraEndpoints();
-        app.MapImageEndpoints();
-        app.MapPreviewEndpoints();
-        app.MapNowPlayingEndpoints();
-        app.MapHomeAssistantEndpoints();
-        app.MapPanelHomeEndpoints();
-        app.MapGeoEndpoints();
-        app.MapPlaylistEndpoints();
-        app.MapCanvasRotationEndpoints();
-        app.MapWallEndpoints();
 
         if (WallScope.IsExtra) StopWithMainHost(lifetime);
 

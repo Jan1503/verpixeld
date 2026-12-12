@@ -1,6 +1,5 @@
 using System.Globalization;
 using System.Text.Json;
-using CanvasManagement.Interfaces;
 using PixTone;
 using verpixeld.Configuration;
 using verpixeld.MediaPlayer.Audio;
@@ -84,7 +83,7 @@ public sealed class PanelHomeService
 
     public sealed record AreaPage(string Id, string Name, string Climate, IReadOnlyList<Tile> Tiles);
 
-    public bool Connected => HomeAssistantBridge.Connected;
+    public bool Connected => _ha.Connected;
 
     /// <summary>The rooms that have something to switch, by floor level then name; "No room" last.</summary>
     public IReadOnlyList<AreaView> Areas()
@@ -117,12 +116,12 @@ public sealed class PanelHomeService
     {
         var reg = _ha.Registry;
         var favs = Favorites();
-        List<HaEntityState> items;
+        List<HaState> items;
         string name;
         if (id == FavoritesArea)
         {
             name = "Favorites";
-            items = favs.Select(f => HomeAssistantBridge.TryGet(f, out var s) ? s : (HaEntityState?)null)
+            items = favs.Select(f => _ha.States.TryGet(f, out var s) ? s : (HaState?)null)
                 .Where(s => s != null).Select(s => s!.Value).ToList();
         }
         else
@@ -143,15 +142,15 @@ public sealed class PanelHomeService
         return new AreaPage(id, name, id is FavoritesArea or NoArea ? "" : Climate(reg, id), tiles);
     }
 
-    private static IEnumerable<HaEntityState> Controllable(HaRegistry reg) =>
-        HomeAssistantBridge.All().Where(e =>
+    private IEnumerable<HaState> Controllable(HaRegistry reg) =>
+        _ha.States.All().Where(e =>
         {
             if (Array.IndexOf(Domains, DomainOf(e.EntityId)) < 0) return false;
             var info = reg.Entity(e.EntityId);
             return info == null || (!info.Auxiliary && !info.Hidden);
         });
 
-    private static Tile ToTile(HaEntityState e, string? areaName, HashSet<string> favs)
+    private Tile ToTile(HaState e, string? areaName, HashSet<string> favs)
     {
         var domain = DomainOf(e.EntityId);
         var state = e.State;
@@ -163,19 +162,19 @@ public sealed class PanelHomeService
         switch (domain)
         {
             case "light":
-                if (HomeAssistantBridge.TryAttrDouble(e.EntityId, "brightness", out var b))
+                if (_ha.States.TryNumber(e.EntityId, "brightness", out var b))
                     level = (int)Math.Round(b * 100 / 255);
                 else if (on) level = 100;
                 break;
             case "cover":
-                if (HomeAssistantBridge.TryAttrDouble(e.EntityId, "current_position", out var p)) level = (int)p;
+                if (_ha.States.TryNumber(e.EntityId, "current_position", out var p)) level = (int)p;
                 break;
             case "fan":
-                if (HomeAssistantBridge.TryAttrDouble(e.EntityId, "percentage", out var pc)) level = (int)pc;
+                if (_ha.States.TryNumber(e.EntityId, "percentage", out var pc)) level = (int)pc;
                 break;
             case "climate":
-                var cur = HomeAssistantBridge.TryAttrDouble(e.EntityId, "current_temperature", out var c) ? c : double.NaN;
-                var set = HomeAssistantBridge.TryAttrDouble(e.EntityId, "temperature", out var t) ? t : double.NaN;
+                var cur = _ha.States.TryNumber(e.EntityId, "current_temperature", out var c) ? c : double.NaN;
+                var set = _ha.States.TryNumber(e.EntityId, "temperature", out var t) ? t : double.NaN;
                 value = double.IsNaN(set)
                     ? double.IsNaN(cur) ? null : $"{cur.ToString("0.0", CultureInfo.InvariantCulture)} °C"
                     : $"{(double.IsNaN(cur) ? "–" : cur.ToString("0.0", CultureInfo.InvariantCulture))} → {set.ToString("0.0", CultureInfo.InvariantCulture)} °C";
@@ -222,10 +221,10 @@ public sealed class PanelHomeService
             : domain;
 
     /// <summary>"21.4 °C · 48 %" from the room's first temperature and humidity sensors.</summary>
-    private static string Climate(HaRegistry reg, string areaId)
+    private string Climate(HaRegistry reg, string areaId)
     {
         string? temp = null, hum = null;
-        foreach (var e in HomeAssistantBridge.All())
+        foreach (var e in _ha.States.All())
         {
             if (!e.EntityId.StartsWith("sensor.", StringComparison.Ordinal)) continue;
             if (e.DeviceClass is not ("temperature" or "humidity")) continue;
@@ -245,7 +244,7 @@ public sealed class PanelHomeService
     /// </summary>
     public async Task<string?> ActAsync(string entityId, string op, double? value)
     {
-        if (!HomeAssistantBridge.TryGet(entityId, out var e)) return "Unknown entity";
+        if (!_ha.States.TryGet(entityId, out var e)) return "Unknown entity";
         var domain = DomainOf(entityId);
         if (Array.IndexOf(Domains, domain) < 0) return "Not switchable here";
         (string service, Dictionary<string, object?>? data)? call = (domain, op) switch
@@ -300,12 +299,12 @@ public sealed class PanelHomeService
     {
         lock (_gate)
             if (_ringEntity != null) return _ringEntity;
-        return HomeAssistantBridge.All().FirstOrDefault(e => IsDoorbell(e.EntityId)).EntityId;
+        return _ha.States.All().FirstOrDefault(e => IsDoorbell(e.EntityId)).EntityId;
     }
 
-    private static bool IsDoorbell(string entityId) =>
+    private bool IsDoorbell(string entityId) =>
         entityId.StartsWith("event.", StringComparison.Ordinal) &&
-        HomeAssistantBridge.TryGet(entityId, out var s) &&
+        _ha.States.TryGet(entityId, out var s) &&
         (s.DeviceClass == "doorbell" || (s.DeviceClass == null && entityId.Contains("doorbell", StringComparison.Ordinal)));
 
     public string? DoorCamera()
@@ -356,7 +355,7 @@ public sealed class PanelHomeService
     public DateTimeOffset? LastRing()
     {
         DateTimeOffset? last = null;
-        foreach (var e in HomeAssistantBridge.All())
+        foreach (var e in _ha.States.All())
             if (IsDoorbell(e.EntityId) &&
                 DateTimeOffset.TryParse(e.State, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out var at) &&
                 (last == null || at > last))
@@ -365,7 +364,7 @@ public sealed class PanelHomeService
     }
 
     public string CameraName(string entityId) =>
-        HomeAssistantBridge.TryGet(entityId, out var s) && !string.IsNullOrWhiteSpace(s.FriendlyName) ? s.FriendlyName! : entityId;
+        _ha.States.TryGet(entityId, out var s) && !string.IsNullOrWhiteSpace(s.FriendlyName) ? s.FriendlyName! : entityId;
 
     /// <summary>A door camera's picture (index into <see cref="DoorCameras" />) at w x h, a baseline JPEG; or null.</summary>
     public async Task<byte[]?> DoorPictureAsync(int index, int w, int h, CancellationToken ct)
@@ -406,7 +405,7 @@ public sealed class PanelHomeService
     {
         var reg = _ha.Registry;
         var list = new List<Detector>();
-        foreach (var e in HomeAssistantBridge.All())
+        foreach (var e in _ha.States.All())
         {
             if (!e.EntityId.StartsWith("binary_sensor.", StringComparison.Ordinal) ||
                 Array.IndexOf(AlarmClasses, e.DeviceClass) < 0)
@@ -418,7 +417,7 @@ public sealed class PanelHomeService
             var notes = new List<string>();
             foreach (var sib in reg.Siblings(e.EntityId))
             {
-                if (sib.EntityId == e.EntityId || !HomeAssistantBridge.TryGet(sib.EntityId, out var s)) continue;
+                if (sib.EntityId == e.EntityId || !_ha.States.TryGet(sib.EntityId, out var s)) continue;
                 if (sib.EntityId.StartsWith("sensor.", StringComparison.Ordinal) && s.DeviceClass == "battery" &&
                     double.TryParse(s.State, NumberStyles.Float, CultureInfo.InvariantCulture, out var b))
                     battery = (int)Math.Round(b);
@@ -481,7 +480,7 @@ public sealed class PanelHomeService
     {
         if (entityId.StartsWith("binary_sensor.", StringComparison.Ordinal))
         {
-            if (HomeAssistantBridge.TryGet(entityId, out var s) && Array.IndexOf(AlarmClasses, s.DeviceClass) >= 0)
+            if (_ha.States.TryGet(entityId, out var s) && Array.IndexOf(AlarmClasses, s.DeviceClass) >= 0)
                 Update();
             return;
         }
@@ -505,7 +504,7 @@ public sealed class PanelHomeService
     private void Update()
     {
         var reg = _ha.Registry;
-        var smoking = HomeAssistantBridge.All()
+        var smoking = _ha.States.All()
             .Where(e => e.EntityId.StartsWith("binary_sensor.", StringComparison.Ordinal) && e.State == "on" &&
                         Array.IndexOf(AlarmClasses, e.DeviceClass) >= 0)
             .ToList();

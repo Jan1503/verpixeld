@@ -4,6 +4,7 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using verpixeld.Configuration;
@@ -26,6 +27,13 @@ public sealed class HostFixture : IAsyncLifetime
 
     public IServiceProvider Services => _app!.Services;
 
+    /// <summary>Every route of the host as "GET /api/status", sorted.</summary>
+    public IReadOnlyList<string> Routes() => ((IEndpointRouteBuilder)_app!).DataSources
+        .SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
+        .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"])
+            .Select(m => $"{m} /{e.RoutePattern.RawText?.Trim('/')}"))
+        .Order(StringComparer.Ordinal).ToList();
+
     public async Task InitializeAsync()
     {
         AppPaths.EnsureDirectories();
@@ -47,11 +55,7 @@ public sealed class HostFixture : IAsyncLifetime
         builder.WebHost.UseUrls("http://127.0.0.1:0");
 
         _app = builder.Build();
-        _app.MapDisplayEndpointsWithContext();
-        _app.MapLayoutEndpoints();
-        _app.MapScheduleEndpoints();
-        _app.MapFavoritesEndpoints();
-        _app.MapRadioEndpoints();
+        _app.MapVerpixeldEndpoints();
         await _app.StartAsync();
 
         var address = _app.Services.GetRequiredService<IServer>().Features.Get<IServerAddressesFeature>()!.Addresses.First();

@@ -1,0 +1,24 @@
+homeassistant/binary_sensor/verpixeld_audio_online/config unique_id=verpixeld_audio_online device=verpixeld_audio command= state=verpixeld/audio/online/state
+homeassistant/binary_sensor/verpixeld_night_active/config unique_id=verpixeld_wall_night_active device=verpixeld_wall command= state=verpixeld/wall/night_active/state
+homeassistant/button/verpixeld_audio_next/config unique_id=verpixeld_audio_next device=verpixeld_audio command=verpixeld/audio/next/press state=
+homeassistant/button/verpixeld_audio_play_pause/config unique_id=verpixeld_audio_play_pause device=verpixeld_audio command=verpixeld/audio/play_pause/press state=
+homeassistant/button/verpixeld_audio_previous/config unique_id=verpixeld_audio_previous device=verpixeld_audio command=verpixeld/audio/previous/press state=
+homeassistant/button/verpixeld_audio_save_song/config unique_id=verpixeld_audio_save_song device=verpixeld_audio command=verpixeld/audio/save_song/press state=
+homeassistant/button/verpixeld_audio_stop/config unique_id=verpixeld_audio_stop device=verpixeld_audio command=verpixeld/audio/stop/press state=
+homeassistant/notify/verpixeld_wall/config unique_id=verpixeld_wall_notify device=verpixeld_wall command=verpixeld/wall/notify state=
+homeassistant/number/verpixeld_audio_sleep/config unique_id=verpixeld_audio_sleep device=verpixeld_audio command=verpixeld/audio/sleep/set state=verpixeld/audio/sleep/state
+homeassistant/number/verpixeld_audio_volume/config unique_id=verpixeld_audio_volume device=verpixeld_audio command=verpixeld/audio/volume/set state=verpixeld/audio/volume/state
+homeassistant/number/verpixeld_brightness/config unique_id=verpixeld_wall_brightness device=verpixeld_wall command=verpixeld/wall/brightness/set state=verpixeld/wall/brightness/state
+homeassistant/select/verpixeld_audio_station/config unique_id=verpixeld_audio_station device=verpixeld_audio command=verpixeld/audio/station/set state=verpixeld/audio/station/state
+homeassistant/select/verpixeld_layout/config unique_id=verpixeld_wall_layout device=verpixeld_wall command=verpixeld/wall/layout/set state=verpixeld/wall/layout/state
+homeassistant/sensor/verpixeld_audio_next_alarm/config unique_id=verpixeld_audio_next_alarm device=verpixeld_audio command= state=verpixeld/audio/next_alarm/state
+homeassistant/sensor/verpixeld_audio_state/config unique_id=verpixeld_audio_state device=verpixeld_audio command= state=verpixeld/audio/state/state
+homeassistant/sensor/verpixeld_audio_title/config unique_id=verpixeld_audio_title device=verpixeld_audio command= state=verpixeld/audio/title/state
+homeassistant/sensor/verpixeld_last_toast/config unique_id=verpixeld_wall_last_toast device=verpixeld_wall command= state=verpixeld/wall/last_toast/state
+homeassistant/switch/verpixeld_audio_alarm/config unique_id=verpixeld_audio_alarm device=verpixeld_audio command=verpixeld/audio/alarm/set state=verpixeld/audio/alarm/state
+homeassistant/switch/verpixeld_audio_mute/config unique_id=verpixeld_audio_mute device=verpixeld_audio command=verpixeld/audio/mute/set state=verpixeld/audio/mute/state
+homeassistant/switch/verpixeld_audio_wall_spectrum/config unique_id=verpixeld_audio_wall_spectrum device=verpixeld_audio command=verpixeld/audio/wall_spectrum/set state=verpixeld/audio/wall_spectrum/state
+homeassistant/switch/verpixeld_night_mode/config unique_id=verpixeld_wall_night_mode device=verpixeld_wall command=verpixeld/wall/night_mode/set state=verpixeld/wall/night_mode/state
+homeassistant/text/verpixeld_toast/config unique_id=verpixeld_wall_toast device=verpixeld_wall command=verpixeld/wall/toast/set state=verpixeld/wall/toast/state
+subscribe verpixeld/audio/#
+subscribe verpixeld/wall/#

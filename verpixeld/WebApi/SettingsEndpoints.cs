@@ -48,7 +48,7 @@ public static class SettingsEndpoints
                 if (output != null)
                 {
                     var snap = JsonSerializer.SerializeToNode(
-                        OutputSettingsEndpoints.BuildSnapshot(output, homeAssistant),
+                        OutputSettingsEndpoints.BuildSnapshot(output, homeAssistant, app.Services.GetRequiredService<HaWallDevice>()),
                         new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
                         as JsonObject ?? new JsonObject();
                     snap["systemInfo"] = JsonSerializer.SerializeToNode(systemInfo,

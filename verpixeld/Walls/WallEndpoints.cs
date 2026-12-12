@@ -26,7 +26,7 @@ public static class WallEndpoints
 
     // Connection headers belong to one hop; the length of a chunked answer is not known here.
     private static readonly HashSet<string> HopHeaders = new(StringComparer.OrdinalIgnoreCase)
-        { "Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade", "Proxy-Connection", "TE", "Trailer", "Host", WallScope.AddressHeader };
+        { "Connection", "Keep-Alive", "Transfer-Encoding", "Upgrade", "Proxy-Connection", "TE", "Trailer", "Host", WallProcess.AddressHeader };
 
     public sealed record WallRequest(string? Name, string? Host);
 
@@ -150,7 +150,7 @@ public static class WallEndpoints
         foreach (var (key, value) in context.Request.Headers)
             if (!HopHeaders.Contains(key) && !request.Headers.TryAddWithoutValidation(key, value.ToArray()))
                 request.Content?.Headers.TryAddWithoutValidation(key, value.ToArray());
-        request.Headers.TryAddWithoutValidation(WallScope.AddressHeader, $"{context.Request.Scheme}://{context.Request.Host}{prefix}");
+        request.Headers.TryAddWithoutValidation(WallProcess.AddressHeader, $"{context.Request.Scheme}://{context.Request.Host}{prefix}");
 
         try
         {

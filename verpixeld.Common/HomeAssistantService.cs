@@ -3,28 +3,25 @@ using System.Globalization;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json;
-using CanvasManagement.Interfaces;
-using verpixeld.Configuration;
 
-namespace verpixeld.Services;
+namespace verpixeld.Common;
 
 /// <summary>
-///     Maintains a live connection to Home Assistant over its WebSocket API and mirrors entity states into
-///     <see cref="HomeAssistantBridge" /> so extensions can read them in-process. Authenticates with a
-///     long-lived token, pulls an initial snapshot (get_states) and then follows state_changed events.
-///     Reconnects automatically with backoff.
+///     Maintains a live connection to Home Assistant over its WebSocket API and keeps every entity's state in
+///     <see cref="States" />. Authenticates with a long-lived token, pulls an initial snapshot (get_states) and
+///     then follows state_changed events. Reconnects automatically with backoff. It does not know who uses the
+///     values: walls hand them on to their extensions.
 /// </summary>
 [LogTag("HA")]
 public sealed class HomeAssistantService
 {
     private readonly ILogger<HomeAssistantService> _log;
 
-    private const int HistoryHours = 6;
     private const int IdGetStates = 1;
     private const int IdSubEvents = 2;
     private const int IdSubPersistent = 3;
-    private const int IdSubMqtt = 4;
-    private const int IdSubMqttAudio = 5;
+    private const int IdSubRegistry = 4;   // and the next three
+    private const int IdSubMqtt = 8;       // and one more for each further topic
 
     private readonly object _optionsLock = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -32,9 +29,9 @@ public sealed class HomeAssistantService
     private CancellationTokenSource? _cts;
     private HttpClient? _http;
     private Task? _loop;
-    private Task? _seedLoop;
     private ClientWebSocket? _ws;
-    private int _nextId = 20;
+    private int _nextId = 100;
+    private readonly IReadOnlyList<string> _mqttTopics;
     private long _lastMessage;   // Environment.TickCount64 of the last message from Home Assistant
 
     // A connection that died without a close (Home Assistant restarted, a NAT entry expired) stays "open" here
@@ -42,8 +39,6 @@ public sealed class HomeAssistantService
     private static readonly TimeSpan PingEvery = TimeSpan.FromSeconds(20);
     private static readonly TimeSpan SilentLimit = TimeSpan.FromSeconds(60);
     private volatile bool _mqttResultSeen;
-
-    private const int IdSubRegistry = 6;
 
     // Commands that wait for their answer (RequestAsync): id -> the whole "result" message.
     private readonly ConcurrentDictionary<int, TaskCompletionSource<string?>> _pending = new();
@@ -67,13 +62,40 @@ public sealed class HomeAssistantService
     /// <summary>MQTT messages from <c>mqtt/subscribe</c> (topic, payload).</summary>
     public event Action<string, string>? MqttMessage;
 
-    /// <summary>Optional wall-device publisher (set after construction to avoid a cycle).</summary>
-    public HaWallDevice? WallDevice { get; set; }
+    /// <summary>Settings were applied that need no new connection (toast style, device exposure).</summary>
+    public event Action? SettingsChanged;
 
-    public HomeAssistantService(HomeAssistantOptions options, ILogger<HomeAssistantService> log)
+    /// <summary>The connection is up (true) or gone.</summary>
+    public event Action<bool>? ConnectedChanged;
+
+    /// <summary>An entity was stored: from the first snapshot or a live change.</summary>
+    public event Action<HaState>? EntityStored;
+
+    /// <summary>The client was stopped and all states are gone.</summary>
+    public event Action? Cleared;
+
+    /// <summary>A persistent notification that came in live: title, message, id.</summary>
+    public event Action<string, string, string?>? NotificationReceived;
+
+    /// <summary>The last known state of every entity.</summary>
+    public HaStates States { get; } = new();
+
+    public bool Connected { get; private set; }
+
+    /// <param name="mqttTopics">MQTT topics to follow; their messages arrive as <see cref="MqttMessage" />.</param>
+    public HomeAssistantService(HomeAssistantOptions options, IReadOnlyList<string> mqttTopics,
+        ILogger<HomeAssistantService> log)
     {
         _log = log;
         _options = options;
+        _mqttTopics = mqttTopics;
+    }
+
+    private void SetConnected(bool connected)
+    {
+        if (Connected == connected) return;
+        Connected = connected;
+        ConnectedChanged?.Invoke(connected);
     }
 
     public void Start()
@@ -103,7 +125,6 @@ public sealed class HomeAssistantService
         _http.DefaultRequestHeaders.Add("Authorization", $"Bearer {options.Token}");
 
         _loop = Task.Run(() => RunAsync(_cts.Token));
-        _seedLoop = Task.Run(() => SeedLoopAsync(_cts.Token));
         _log.LogInformation("Home Assistant client starting ({BaseUrl})", options.BaseUrl);
     }
 
@@ -141,7 +162,7 @@ public sealed class HomeAssistantService
         }
         else
         {
-            _ = WallDevice?.RefreshAsync();
+            SettingsChanged?.Invoke();
         }
 
         return reconnect;
@@ -162,7 +183,6 @@ public sealed class HomeAssistantService
         {
             _cts?.Cancel();
             _loop?.Wait(TimeSpan.FromSeconds(2));
-            _seedLoop?.Wait(TimeSpan.FromSeconds(2));
         }
         catch
         {
@@ -174,8 +194,9 @@ public sealed class HomeAssistantService
             _http = null;
             _ws = null;
             MqttAvailable = false;
-            HomeAssistantBridge.Connected = false;
-            HomeAssistantBridge.Clear();
+            SetConnected(false);
+            States.Clear();
+            Cleared?.Invoke();
         }
     }
 
@@ -205,9 +226,9 @@ public sealed class HomeAssistantService
                 await SendAsync(ws, new { id = IdGetStates, type = "get_states" }, ct);
                 await SendAsync(ws, new { id = IdSubEvents, type = "subscribe_events", event_type = "state_changed" }, ct);
                 await SendAsync(ws, new { id = IdSubPersistent, type = "persistent_notification/subscribe" }, ct);
-                await SendAsync(ws, new { id = IdSubMqtt, type = "mqtt/subscribe", topic = HaWallDevice.TopicPrefix + "/#" }, ct);
-                await SendAsync(ws, new { id = IdSubMqttAudio, type = "mqtt/subscribe", topic = HaAudioDevice.TopicPrefix + "/#" }, ct);
-                _ = WatchMqttSubscribeAsync(ct);
+                for (var i = 0; i < _mqttTopics.Count; i++)
+                    await SendAsync(ws, new { id = IdSubMqtt + i, type = "mqtt/subscribe", topic = _mqttTopics[i] }, ct);
+                if (_mqttTopics.Count > 0) _ = WatchMqttSubscribeAsync(ct);
                 // Renamed rooms and moved devices show on the panel without a restart.
                 foreach (var (i, ev) in new[] { "area_registry_updated", "floor_registry_updated", "device_registry_updated",
                              "entity_registry_updated" }.Select((e, i) => (i, e)))
@@ -215,7 +236,7 @@ public sealed class HomeAssistantService
                 _ = LoadRegistrySoonAsync(TimeSpan.FromSeconds(1), ct);
 
                 _log.LogInformation("Connected (states + persistent notifications + MQTT device)");
-                HomeAssistantBridge.Connected = true;
+                SetConnected(true);
                 backoffSeconds = 2;
 
                 using var watch = CancellationTokenSource.CreateLinkedTokenSource(ct);
@@ -242,7 +263,7 @@ public sealed class HomeAssistantService
                 _log.LogError("Connection error: {Message}.{Hint}", ex.Message, hint);
             }
 
-            HomeAssistantBridge.Connected = false;
+            SetConnected(false);
             MqttAvailable = false;
             _ws = null;
             FailPending();
@@ -253,60 +274,27 @@ public sealed class HomeAssistantService
         }
     }
 
-    /// <summary>
-    ///     Periodically seeds the rolling history buffer for watched entities from the HA History REST API, so
-    ///     graphs have real depth immediately and after a restart. Live samples are appended via StoreEntity.
-    /// </summary>
-    private async Task SeedLoopAsync(CancellationToken ct)
+    /// <summary>The numeric values of an entity over the last hours, from the history API. Null when that failed.</summary>
+    public async Task<IReadOnlyList<(DateTime Utc, double Value)>?> HistoryAsync(string entityId, int hours, CancellationToken ct)
     {
-        while (!ct.IsCancellationRequested)
-        {
-            try
-            {
-                if (HomeAssistantBridge.Connected && _http != null)
-                    foreach (var id in HomeAssistantBridge.GetUnseededWatched())
-                    {
-                        if (ct.IsCancellationRequested) break;
-                        await SeedEntityAsync(id, ct);
-                    }
-            }
-            catch (OperationCanceledException)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _log.LogError("history seed loop error: {Message}", ex.Message);
-            }
-
-            await Task.Delay(TimeSpan.FromSeconds(15), ct).ContinueWith(_ => { }, ct);
-        }
-    }
-
-    private async Task SeedEntityAsync(string entityId, CancellationToken ct)
-    {
+        var http = _http;
+        if (http == null) return null;
         try
         {
-            var start = DateTime.UtcNow.AddHours(-HistoryHours).ToString("o", CultureInfo.InvariantCulture);
-            var url = $"api/history/period/{Uri.EscapeDataString(start)}" +
-                      $"?filter_entity_id={Uri.EscapeDataString(entityId)}&no_attributes";
-            var json = await _http!.GetStringAsync(url, ct);
-            var samples = ParseHistory(json);
-            if (samples.Count > 0) HomeAssistantBridge.SeedHistory(entityId, samples);
-            HomeAssistantBridge.MarkSeeded(entityId);
-            _log.LogInformation("Seeded {Count} history points for {EntityId}", samples.Count, entityId);
+            var start = DateTime.UtcNow.AddHours(-hours).ToString("o", CultureInfo.InvariantCulture);
+            return ParseHistory(await http.GetStringAsync($"api/history/period/{Uri.EscapeDataString(start)}" +
+                $"?filter_entity_id={Uri.EscapeDataString(entityId)}&no_attributes", ct));
         }
         catch (Exception ex)
         {
-            // Mark seeded anyway so we don't hammer HA; live samples still accumulate.
-            HomeAssistantBridge.MarkSeeded(entityId);
             _log.LogError("history fetch failed for {EntityId}: {Message}", entityId, ex.Message);
+            return null;
         }
     }
 
-    private static List<HaSample> ParseHistory(string json)
+    private static List<(DateTime Utc, double Value)> ParseHistory(string json)
     {
-        var result = new List<HaSample>();
+        var result = new List<(DateTime, double)>();
         using var doc = JsonDocument.Parse(json);
         var root = doc.RootElement;
         if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() == 0) return result;
@@ -325,7 +313,7 @@ public sealed class HomeAssistantService
                              DateTimeStyles.AssumeUniversal, out var dto)) ts = dto.UtcDateTime;
             }
 
-            result.Add(new HaSample(ts, num));
+            result.Add((ts, num));
         }
 
         return result;
@@ -628,7 +616,7 @@ public sealed class HomeAssistantService
         }
     }
 
-    private static void StoreEntity(JsonElement entity, bool raiseToast)
+    private void StoreEntity(JsonElement entity, bool raiseToast)
     {
         if (!entity.TryGetProperty("entity_id", out var idEl)) return;
         var id = idEl.GetString();
@@ -659,15 +647,24 @@ public sealed class HomeAssistantService
                 lastChanged = dto.UtcDateTime;
         }
 
-        HomeAssistantBridge.Set(id, state, unit, friendly, icon, deviceClass, lastChanged);
-        StoreExtra(id, entity, state, raiseToast);
+        var stored = new HaState(id, state, unit, friendly, icon, deviceClass, lastChanged, Attributes(entity));
+        States.Set(stored);
+        EntityStored?.Invoke(stored);
 
-        // Buffer numeric samples for entities a graph/sparkline is watching.
-        if (double.TryParse(state, NumberStyles.Float, CultureInfo.InvariantCulture, out var num))
-            HomeAssistantBridge.AddSample(id, num, lastChanged ?? DateTime.UtcNow);
+        // Pre-2023.6 HA still exposed persistent_notification.* as states.
+        if (raiseToast &&
+            id.StartsWith("persistent_notification.", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(state, "off", StringComparison.OrdinalIgnoreCase) &&
+            !string.Equals(state, "removed", StringComparison.OrdinalIgnoreCase))
+        {
+            var title = stored.Attribute("title") ?? stored.Attribute("friendly_name") ?? "Home Assistant";
+            var msg = stored.Attribute("message") ?? state;
+            if (!string.IsNullOrWhiteSpace(msg) && msg is not "notifying" and not "unknown")
+                NotificationReceived?.Invoke(title, msg, id);
+        }
     }
 
-    private static void StoreExtra(string id, JsonElement entity, string state, bool raiseToast)
+    private static Dictionary<string, string> Attributes(JsonElement entity)
     {
         var bag = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
         if (entity.TryGetProperty("attributes", out var attrs) && attrs.ValueKind == JsonValueKind.Object)
@@ -687,19 +684,7 @@ public sealed class HomeAssistantService
             }
         }
 
-        HomeAssistantBridge.SetExtra(id, bag);
-
-        // Pre-2023.6 HA still exposed persistent_notification.* as states.
-        if (raiseToast &&
-            id.StartsWith("persistent_notification.", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(state, "off", StringComparison.OrdinalIgnoreCase) &&
-            !string.Equals(state, "removed", StringComparison.OrdinalIgnoreCase))
-        {
-            var title = bag.GetValueOrDefault("title") ?? bag.GetValueOrDefault("friendly_name") ?? "Home Assistant";
-            var msg = bag.GetValueOrDefault("message") ?? state;
-            if (!string.IsNullOrWhiteSpace(msg) && msg is not "notifying" and not "unknown")
-                HomeAssistantBridge.RaiseNotification(title, msg, id);
-        }
+        return bag;
     }
 
     /// <summary>
@@ -745,7 +730,7 @@ public sealed class HomeAssistantService
         if (string.IsNullOrWhiteSpace(msg)) return;
         var id = ReadAttr(n, "notification_id") ?? key;
         _log.LogInformation("persistent notification ({Id}): {Title}: {Msg}", id, title, msg);
-        HomeAssistantBridge.RaiseNotification(title, msg, id);
+        NotificationReceived?.Invoke(title, msg, id);
     }
 
     private static string? ReadAttr(JsonElement n, string name)
