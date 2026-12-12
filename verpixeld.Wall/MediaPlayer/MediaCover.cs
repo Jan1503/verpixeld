@@ -1,3 +1,4 @@
+using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Globalization;
 using SkiaSharp;
@@ -22,10 +23,37 @@ public static class MediaCover
     /// <summary>Other names for a folder's picture (Kodi, Plex, Windows).</summary>
     private static readonly string[] FolderNames = ["poster", "cover", "movie", "show", "default", "fanart", "backdrop", "thumb"];
 
-    /// <summary>The picture as a data URI (JPEG, at most <paramref name="max" /> on its longer side), or null.</summary>
-    public static async Task<string?> FindAsync(string source, int max = 320, bool audio = false)
+    /// <summary>Longer side of the picture <see cref="FindAsync" /> gives.</summary>
+    private const int Size = 600;
+
+    /// <summary>The pictures found so far, and those being made: everyone who asks meanwhile gets the same one.</summary>
+    private static readonly ConcurrentDictionary<(string Source, bool Audio), Lazy<Task<string?>>> Known = new();
+
+    /// <summary>One film frame at a time: decoding 4K takes a lot of memory.</summary>
+    private static readonly SemaphoreSlim FrameGate = new(1);
+
+    /// <summary>
+    ///     The picture as a data URI (JPEG), or null. The web page and every panel ask for it when a title starts, so
+    ///     it is made once and kept. A title without one is tried again after a minute.
+    /// </summary>
+    public static Task<string?> FindAsync(string source, bool audio = false)
     {
-        if (string.IsNullOrWhiteSpace(source)) return null;
+        if (string.IsNullOrWhiteSpace(source)) return Task.FromResult<string?>(null);
+        if (Known.Count > 100) Known.Clear();
+        var key = (source, audio);
+        return Known.GetOrAdd(key, k => new Lazy<Task<string?>>(async () =>
+        {
+            string? picture = null;
+            try { picture = await MakeAsync(source, Size, audio).ConfigureAwait(false); }
+            catch { /* unreadable file or share: no picture */ }
+            if (picture == null)
+                _ = Task.Delay(TimeSpan.FromMinutes(1)).ContinueWith(_ => Known.TryRemove(k, out var _), TaskScheduler.Default);
+            return picture;
+        })).Value;
+    }
+
+    private static async Task<string?> MakeAsync(string source, int max, bool audio)
+    {
         if (!MediaProbeService.IsUrl(source) && File.Exists(source))
         {
             if (FindNextTo(source) is { } image && Resize(await File.ReadAllBytesAsync(image), max) is { } jpeg)
@@ -33,7 +61,9 @@ public static class MediaCover
             if (await EmbeddedAsync(source, max) is { } embedded) return DataUri(embedded);
             if (audio) return null;
         }
-        return await FrameAsync(source, max);
+        await FrameGate.WaitAsync();
+        try { return await FrameAsync(source, max); }
+        finally { FrameGate.Release(); }
     }
 
     /// <summary>A folder's own picture (folder.jpg, logo.png, poster.jpg …), for library tiles; null when none.</summary>
@@ -183,10 +213,17 @@ public static class MediaCover
         var duration = await DurationAsync(source);
         var at = duration > 0 ? Math.Clamp(duration * 0.1, 30, 600) : 30;
         if (duration > 0 && at > duration - 5) at = Math.Max(0, duration / 2);
-        var jpeg = await RunFfmpegAsync(string.Create(CultureInfo.InvariantCulture,
-            $"-v error -ss {at:0.#} -i \"{source}\" -vf \"thumbnail=50,scale='min({max},iw)':-2\" -frames:v 1 -f mjpeg -"));
+        var jpeg = await RunFfmpegAsync(FrameArgs(source, at, max));
         return jpeg == null ? null : DataUri(jpeg);
     }
+
+    /// <summary>
+    ///     "thumbnail" holds all its 50 frames in memory, so they are scaled first: 4K frames took 1.8 GB. Few decoder
+    ///     threads for the same reason, and the seek stops at a key frame instead of decoding up to the exact second.
+    /// </summary>
+    internal static string FrameArgs(string source, double at, int max) => string.Create(CultureInfo.InvariantCulture,
+        $"-v error -threads 2 -noaccurate_seek -ss {at:0.#} -i \"{source}\" -an -sn " +
+        $"-vf \"scale='min({max},iw)':-2,thumbnail=50\" -frames:v 1 -f mjpeg -");
 
     private static async Task<double> DurationAsync(string source)
     {
@@ -202,6 +239,7 @@ public static class MediaCover
             using var p = Process.Start(psi);
             if (p == null) return 0;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+            using var end = cts.Token.Register(() => Kill(p));
             var text = await p.StandardOutput.ReadToEndAsync(cts.Token);
             await p.WaitForExitAsync(cts.Token);
             return double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) ? d : 0;
@@ -226,6 +264,7 @@ public static class MediaCover
             using var p = Process.Start(psi);
             if (p == null) return null;
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            using var end = cts.Token.Register(() => Kill(p));
             using var ms = new MemoryStream();
             _ = p.StandardError.ReadToEndAsync(cts.Token);
             await p.StandardOutput.BaseStream.CopyToAsync(ms, cts.Token);
@@ -236,6 +275,12 @@ public static class MediaCover
         {
             return null;
         }
+    }
+
+    /// <summary>Too slow: without this FFmpeg would go on in the background, with all its memory.</summary>
+    private static void Kill(Process p)
+    {
+        try { p.Kill(true); } catch { /* ended meanwhile */ }
     }
 
     /// <summary>A picture file scaled to fit <paramref name="max" />, as JPEG.</summary>

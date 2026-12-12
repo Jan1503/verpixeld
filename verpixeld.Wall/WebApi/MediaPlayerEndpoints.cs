@@ -192,7 +192,6 @@ public static class MediaPlayerEndpoints
         });
 
         // Picture of what plays now, for the player bar. Made once per file.
-        var thumbCache = new System.Collections.Concurrent.ConcurrentDictionary<string, string>();
         group.MapGet("/current-thumbnail", async () =>
         {
             if (!mediaService.IsRunning) return Results.Json(new { success = true, thumbnail = (string?)null });
@@ -207,16 +206,8 @@ public static class MediaPlayerEndpoints
             if (!string.IsNullOrWhiteSpace(yt)) return Results.Json(new { success = true, thumbnail = yt });
             var source = mediaService.CurrentSource;
             if (string.IsNullOrWhiteSpace(source)) return Results.Json(new { success = true, thumbnail = (string?)null });
-            if (!thumbCache.TryGetValue(source, out var thumb))
-            {
-                // Artwork next to the file (Jellyfin, Kodi), the embedded cover, or a telling frame of a film.
-                thumb = await MediaCover.FindAsync(source, 600, mediaService.IsAudioPlayback);
-                if (thumb != null)
-                {
-                    if (thumbCache.Count > 100) thumbCache.Clear();
-                    thumbCache[source] = thumb;
-                }
-            }
+            // Artwork next to the file (Jellyfin, Kodi), the embedded cover, or a telling frame of a film.
+            var thumb = await MediaCover.FindAsync(source, mediaService.IsAudioPlayback);
             return Results.Json(new { success = true, thumbnail = thumb });
         });
 

@@ -1115,7 +1115,7 @@ public sealed class PixToneOutputService
                 return await CoverHttp.GetByteArrayAsync(source).ConfigureAwait(false);
         }
         // Artwork next to the file, the embedded cover, or a telling frame (not the black first seconds).
-        var thumb = await MediaCover.FindAsync(source, 320).ConfigureAwait(false);
+        var thumb = await MediaCover.FindAsync(source).ConfigureAwait(false);
         if (string.IsNullOrWhiteSpace(thumb)) return null;
         var comma2 = thumb.IndexOf(',');
         if (comma2 < 0) return null;

@@ -1,3 +1,4 @@
+using SkiaSharp;
 using verpixeld.MediaPlayer;
 using Xunit;
 
@@ -84,6 +85,28 @@ public class MediaCoverTests : IDisposable
         var cd1 = Touch("Music", "Box", "CD1", "01.mp3");
         Touch("Music", "Box", "CD2", "01.mp3");
         Assert.Equal(cd1, MediaCover.FirstTrack(Path.Combine(_root, "Music", "Box")));
+    }
+
+    [Fact]
+    public async Task Everyone_asking_for_a_title_gets_the_same_picture()
+    {
+        var film = Touch("Movies", "Once", "once.mkv");
+        using (var bmp = new SKBitmap(40, 60))
+        using (var data = bmp.Encode(SKEncodedImageFormat.Jpeg, 80))
+            File.WriteAllBytes(Path.Combine(_root, "Movies", "Once", "folder.jpg"), data.ToArray());
+
+        var asked = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => Task.Run(() => MediaCover.FindAsync(film))));
+
+        Assert.StartsWith("data:image/jpeg", asked[0]);
+        Assert.All(asked, a => Assert.Same(asked[0], a));
+    }
+
+    [Fact]
+    public void Film_frames_are_scaled_before_they_are_collected()
+    {
+        var args = MediaCover.FrameArgs("film.mkv", 30, 600);
+        Assert.Contains("scale='min(600,iw)':-2,thumbnail", args);
+        Assert.Contains("-threads 2", args[..args.IndexOf("-i ", StringComparison.Ordinal)]);
     }
 
     [Fact]
