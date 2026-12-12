@@ -1,4 +1,5 @@
 using System.Text.Json;
+using verpixeld.Walls;
 
 namespace verpixeld.Tests.Endpoints;
 
@@ -53,37 +54,26 @@ public class FavoritesAndRadioEndpointsTests(HostFixture host)
     private async Task<List<JsonElement>> Stations() =>
         (await host.GetJson("/api/radio/stations")).GetProperty("stations").EnumerateArray().ToList();
 
+    /// <summary>The stations come from the orchestrator; a change is there at once.</summary>
     [Fact]
-    public async Task Radio_station_add_rename_move_and_remove()
+    public async Task Radio_stations_follow_the_orchestrator()
     {
-        var tag = Guid.NewGuid().ToString("N")[..6];
-        var ids = new List<string>();
+        var before = WallScope.Shared;
         try
         {
-            foreach (var n in new[] { $"Bob's FM {tag}", $"Zwei {tag}" })
-            {
-                var r = await host.PostJson("/api/radio/stations", new { name = n, url = $"http://192.0.2.1/{tag}/{ids.Count}" });
-                Assert.True(r.Success(), r.ToString());
-                ids.Add(r.GetProperty("station").Str("id")!);
-            }
+            var a = new SavedStation { Id = "a", Name = "Bob's FM", Url = "http://192.0.2.1/a" };
+            var b = new SavedStation { Id = "b", Name = "Zwei", Url = "http://192.0.2.1/b" };
+            WallScope.Update(new WallShared(null, before with { Stations = [a, b] }));
+            Assert.Equal(["Bob's FM", "Zwei"], (await Stations()).Select(s => s.Str("name")));
+            Assert.Contains("http://192.0.2.1/b", await host.Client.GetStringAsync("/api/radio/export"));
 
-            var invalid = await host.PostJson("/api/radio/stations", new { name = "No URL", url = "" });
-            Assert.False(invalid.Success());
-
-            Assert.True((await host.PutJson($"/api/radio/stations/{ids[0]}", new { name = $"Bob's Radio {tag}" })).Success());
-            Assert.Contains(await Stations(), s => s.Str("name") == $"Bob's Radio {tag}");
-
-            var order = (await Stations()).Select(s => s.Str("id")).ToList();
-            Assert.True(order.IndexOf(ids[0]) < order.IndexOf(ids[1]));
-            Assert.True((await host.PostJson($"/api/radio/stations/{ids[0]}/move?delta=1")).Success());
-            order = (await Stations()).Select(s => s.Str("id")).ToList();
-            Assert.True(order.IndexOf(ids[0]) > order.IndexOf(ids[1]));
+            WallScope.Update(new WallShared(null, before with { Stations = [b with { Name = "Two" }, a] }));
+            Assert.Equal(["Two", "Bob's FM"], (await Stations()).Select(s => s.Str("name")));
         }
         finally
         {
-            foreach (var id in ids)
-                Assert.True((await host.Delete($"/api/radio/stations/{id}")).Success());
+            WallScope.Update(new WallShared(null, before));
         }
-        Assert.DoesNotContain(await Stations(), s => ids.Contains(s.Str("id")!));
+        Assert.Empty(await Stations());
     }
 }

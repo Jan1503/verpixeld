@@ -29,6 +29,14 @@ public class HomeAssistantOptions
     ///     MQTT integration in HA (Mosquitto addon is enough).
     /// </summary>
     public bool ExposeDevice { get; set; } = true;
+
+    /// <summary>Takes over where Home Assistant is. False when that was known already.</summary>
+    public bool Use(HaAccess access)
+    {
+        if ((Enabled, BaseUrl, Token) == (access.Enabled, access.BaseUrl, access.Token)) return false;
+        (Enabled, BaseUrl, Token) = (access.Enabled, access.BaseUrl, access.Token);
+        return true;
+    }
 }
 
 /// <summary>

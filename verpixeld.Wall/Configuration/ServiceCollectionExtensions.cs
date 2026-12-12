@@ -10,6 +10,7 @@ using verpixeld.MediaPlayer.Audio;
 using verpixeld.Services;
 using verpixeld.WebApi;
 using LayoutProfile = verpixeld.Interfaces.LayoutProfile;
+using verpixeld.Walls;
 
 namespace verpixeld.Configuration;
 
@@ -236,8 +237,16 @@ public static class ServiceCollectionExtensions
         {
             var ha = configuration.GetSection(HomeAssistantOptions.SectionName).Get<HomeAssistantOptions>()
                      ?? new HomeAssistantOptions();
-            return new HomeAssistantService(ha, [HaWallDevice.TopicPrefix + "/#", HaAudioDevice.TopicPrefix + "/#"],
+            // Toasts and the device are this wall's, the way to Home Assistant is the same for all.
+            ha.Use(WallScope.Shared.HomeAssistant);
+            var service = new HomeAssistantService(ha, [HaWallDevice.TopicPrefix + "/#", HaAudioDevice.TopicPrefix + "/#"],
                 sp.GetRequiredService<ILogger<HomeAssistantService>>());
+            WallScope.SharedChanged += () =>
+            {
+                var next = service.Snapshot();
+                if (next.Use(WallScope.Shared.HomeAssistant)) service.Apply(next);
+            };
+            return service;
         });
         services.AddHostedService<HaBridgeFeed>();
 

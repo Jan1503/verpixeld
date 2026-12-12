@@ -10,7 +10,7 @@ namespace verpixeld.Walls;
 public static class WallScope
 {
     private static WallStart? _start;
-    private static volatile WallShared _shared = new((string?)null);
+    private static volatile WallShared _shared = new(null, SharedSettings.Empty);
 
     private static WallStart Start => _start ?? throw new InvalidOperationException("The wall of this process is not set yet.");
 
@@ -27,6 +27,12 @@ public static class WallScope
     /// <summary>Where panels and people reach this wall from outside, e.g. https://host:5001/wall/hallway.</summary>
     public static string? Address => _shared.Address;
 
+    /// <summary>The settings all walls have in common. Read them when they are needed, they can change at any time.</summary>
+    public static SharedSettings Shared => _shared.Settings;
+
+    /// <summary><see cref="Shared" /> changed. The orchestrator waits until everybody has dealt with it.</summary>
+    public static event Action? SharedChanged;
+
     /// <summary>Has to run before anything asks for a path (<see cref="Configuration.AppPaths" />).</summary>
     public static void Use(WallStart start)
     {
@@ -42,7 +48,11 @@ public static class WallScope
         _start = start;
     }
 
-    public static void Update(WallShared shared) => _shared = shared;
+    public static void Update(WallShared shared)
+    {
+        _shared = shared;
+        SharedChanged?.Invoke();
+    }
 
     public static bool IsSecret(string? word) =>
         word != null && CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(word), Encoding.UTF8.GetBytes(Start.Secret));

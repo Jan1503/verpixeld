@@ -17,7 +17,8 @@ public sealed record WallStart(
 ///     the next one.
 /// </summary>
 /// <param name="Address">Where panels and people reach this wall from outside; null until somebody opened the page.</param>
-public sealed record WallShared(string? Address);
+/// <param name="Settings">The same for every wall.</param>
+public sealed record WallShared(string? Address, SharedSettings Settings);
 
 /// <summary>What a wall says about itself.</summary>
 /// <param name="Output">network, hdmi, spi, gpio or simulation.</param>

@@ -1060,6 +1060,7 @@
                 <h3 class="tab-section-title"><span class="tab-section-title-icon">☁️</span> Azure Connection</h3>
               </div>
               <div class="tab-section-body">
+                <p class="settings-hint">The same for all walls.</p>
                 <div class="ai-controls">
                   <div class="ai-control-group">
                     <label for="ai-provider">Provider:</label>
@@ -1527,6 +1528,7 @@
                 <h3 class="tab-section-title"><span class="tab-section-title-icon">⭐</span> My stations <span id="radio-station-count" class="favorites-count"></span></h3>
               </div>
               <div class="tab-section-body">
+                <p class="settings-hint">All walls have the same stations.</p>
                 <div id="radio-stations" class="radio-list"></div>
                 <details class="radio-add">
                   <summary>+ Add a station by its stream address</summary>
@@ -1683,6 +1685,7 @@
               </div>
             </div>
             <div class="tab-section-body">
+              <p class="settings-hint">All walls have the same shares.</p>
               <!-- SMB Support Warning -->
               <div class="media-warning" id="network-smb-warning" style="display: none; margin-bottom: 1rem;"></div>
               
@@ -2897,11 +2900,12 @@
           </div>
           <div class="tab-section-body">
             <p class="settings-hint" style="margin-bottom: 0.75rem;" id="ha-status">
-              Long-lived token stays on the server. Saving reconnects only if the connection changed.
+              The connection is the same for all walls, toasts and device belong to this one. Saving reconnects only
+              if the connection changed.
             </p>
             <div class="settings-grid">
               <div class="settings-group">
-                <h4 class="settings-group-title">Connection</h4>
+                <h4 class="settings-group-title">Connection (all walls)</h4>
                 <div class="settings-row">
                   <label for="ha-enabled">Enabled</label>
                   <label class="toggle-switch">

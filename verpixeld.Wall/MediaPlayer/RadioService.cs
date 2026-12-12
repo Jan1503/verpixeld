@@ -5,10 +5,11 @@ using System.Text.RegularExpressions;
 using verpixeld.Configuration;
 using verpixeld.MediaPlayer.Audio;
 using verpixeld.Services;
+using verpixeld.Walls;
 
 namespace verpixeld.MediaPlayer;
 
-/// <summary>A saved internet radio station.</summary>
+/// <summary>An internet radio station, with what this wall remembers about it.</summary>
 public sealed class RadioStationEntry
 {
     public string Id { get; set; } = Guid.NewGuid().ToString("N")[..12];
@@ -29,6 +30,13 @@ public sealed class RadioStationEntry
     public int PlayCount { get; set; }
 
     public RadioStationEntry Copy() => (RadioStationEntry)MemberwiseClone();
+
+    public static RadioStationEntry From(SavedStation s) => new()
+    {
+        Id = s.Id, Name = s.Name, Url = s.Url, Favicon = s.Favicon, Homepage = s.Homepage, Tags = s.Tags, Country = s.Country,
+        CountryCode = s.CountryCode, Language = s.Language, Codec = s.Codec, Bitrate = s.Bitrate, StationUuid = s.StationUuid,
+        AddedAt = s.AddedAt
+    };
 }
 
 /// <summary>What the radio is playing right now.</summary>
@@ -47,8 +55,8 @@ public sealed record RadioNowPlaying(
 public sealed record RadioTitleHistory(string Title, DateTime At);
 
 /// <summary>
-///     Internet radio: a saved station list, playing a station through the media player, stepping
-///     through the list, now-playing titles from the stream's ICY metadata, and recently played
+///     Internet radio: the station list all walls share (<see cref="WallScope.Shared" />), playing a station
+///     through the media player, stepping through the list, now-playing titles from the stream's ICY metadata, and recently played
 ///     stations. Radio Browser (radio-browser.info) does the search, in RadioBrowserService.
 /// </summary>
 public sealed class RadioService
@@ -63,7 +71,9 @@ public sealed class RadioService
     private readonly RadioBrowserService _browser;
     private readonly PixToneOutputService _board;
     private readonly object _gate = new();
+    private IReadOnlyList<SavedStation> _saved = [];   // what _stations was made from
     private List<RadioStationEntry> _stations = new();
+    private readonly Dictionary<string, Played> _plays = new(StringComparer.OrdinalIgnoreCase);   // by stream address
     private List<RadioStationEntry> _recent = new();
     private readonly List<RadioTitleHistory> _titles = new();
 
@@ -95,6 +105,11 @@ public sealed class RadioService
         _browser = browser;
         _board = board;
         Load();
+        TakeStations();
+        WallScope.SharedChanged += () =>
+        {
+            if (TakeStations()) StationsChanged?.Invoke();
+        };
         _ = Task.Run(WatchAsync);
     }
 
@@ -143,115 +158,23 @@ public sealed class RadioService
 
     // ---- saved list ---------------------------------------------------------------------
 
-    /// <summary>Adds a station, or returns the saved one with the same stream or Radio Browser id.</summary>
-    public RadioStationEntry Add(RadioStationEntry station)
-    {
-        Validate(station);
-        lock (_gate)
-        {
-            var existing = _stations.FirstOrDefault(s => SameStation(s, station));
-            if (existing != null) return existing.Copy();
-            var add = station.Copy();
-            if (string.IsNullOrWhiteSpace(add.Id) || _stations.Any(s => s.Id == add.Id))
-                add.Id = Guid.NewGuid().ToString("N")[..12];
-            add.AddedAt = DateTime.UtcNow;
-            _stations.Add(add);
-            SaveLocked();
-            station = add.Copy();
-        }
-        StationsChanged?.Invoke();
-        return station;
-    }
-
-    public bool Update(string id, string? name, string? url, string? favicon, string? tags)
+    private bool TakeStations()
     {
         lock (_gate)
         {
-            var s = _stations.FirstOrDefault(x => x.Id == id);
-            if (s == null) return false;
-            if (!string.IsNullOrWhiteSpace(name)) s.Name = name.Trim();
-            if (!string.IsNullOrWhiteSpace(url))
-            {
-                if (!IsHttp(url)) throw new ArgumentException("Stream address must be http or https");
-                s.Url = url.Trim();
-            }
-            if (favicon != null) s.Favicon = favicon.Trim();
-            if (tags != null) s.Tags = tags.Trim();
-            SaveLocked();
+            if (ReferenceEquals(_saved, WallScope.Shared.Stations)) return false;
+            _saved = WallScope.Shared.Stations;
+            _stations = _saved.Select(RadioStationEntry.From).ToList();
+            foreach (var s in _stations)
+                if (_plays.TryGetValue(s.Url, out var played))
+                    (s.LastPlayedAt, s.PlayCount) = (played.At, played.Count);
+            return true;
         }
-        StationsChanged?.Invoke();
-        return true;
-    }
-
-    public bool Remove(string id)
-    {
-        lock (_gate)
-        {
-            if (_stations.RemoveAll(s => s.Id == id) == 0) return false;
-            SaveLocked();
-        }
-        StationsChanged?.Invoke();
-        return true;
-    }
-
-    /// <summary>Moves a station up (negative) or down (positive) in the list.</summary>
-    public bool Move(string id, int delta)
-    {
-        lock (_gate)
-        {
-            var i = _stations.FindIndex(s => s.Id == id);
-            if (i < 0) return false;
-            var j = Math.Clamp(i + delta, 0, _stations.Count - 1);
-            if (i == j) return true;
-            var s = _stations[i];
-            _stations.RemoveAt(i);
-            _stations.Insert(j, s);
-            SaveLocked();
-        }
-        StationsChanged?.Invoke();
-        return true;
-    }
-
-    /// <summary>Puts the stations in the given order; ids not named keep their place at the end.</summary>
-    public void Reorder(IReadOnlyList<string> ids)
-    {
-        lock (_gate)
-        {
-            var byId = _stations.ToDictionary(s => s.Id);
-            var next = ids.Where(byId.ContainsKey).Distinct().Select(id => byId[id]).ToList();
-            next.AddRange(_stations.Where(s => !next.Contains(s)));
-            _stations = next;
-            SaveLocked();
-        }
-        StationsChanged?.Invoke();
     }
 
     public string Export()
     {
-        lock (_gate) return JsonSerializer.Serialize(_stations, Json);
-    }
-
-    /// <summary>Adds stations from an export. Returns how many were new.</summary>
-    public int Import(IEnumerable<RadioStationEntry> stations, bool replace)
-    {
-        var added = 0;
-        lock (_gate)
-        {
-            if (replace) _stations.Clear();
-            foreach (var st in stations)
-            {
-                if (string.IsNullOrWhiteSpace(st.Name) || !IsHttp(st.Url)) continue;
-                if (_stations.Any(s => SameStation(s, st))) continue;
-                var add = st.Copy();
-                if (string.IsNullOrWhiteSpace(add.Id) || _stations.Any(s => s.Id == add.Id))
-                    add.Id = Guid.NewGuid().ToString("N")[..12];
-                _stations.Add(add);
-                added++;
-            }
-            SaveLocked();
-        }
-        StationsChanged?.Invoke();
-        return added;
+        return JsonSerializer.Serialize(WallScope.Shared.Stations, Json);
     }
 
     public void ClearRecent()
@@ -296,6 +219,7 @@ public sealed class RadioService
             {
                 saved.LastPlayedAt = DateTime.UtcNow;
                 saved.PlayCount++;
+                _plays[saved.Url] = new Played(saved.LastPlayedAt, saved.PlayCount);
             }
             _recent.RemoveAll(s => SameStation(s, station));
             var r = station.Copy();
@@ -575,10 +499,15 @@ public sealed class RadioService
 
     // ---- storage ------------------------------------------------------------------------
 
+    private sealed record Played(DateTime? At, int Count);
+
     private sealed class Store
     {
-        public List<RadioStationEntry> Stations { get; set; } = new();
+        /// <summary>Only in files from before all walls had the same stations; the play counts are in there.</summary>
+        public List<RadioStationEntry>? Stations { get; set; }
+
         public List<RadioStationEntry> Recent { get; set; } = new();
+        public Dictionary<string, Played>? Plays { get; set; }
     }
 
     private void Load()
@@ -588,13 +517,15 @@ public sealed class RadioService
             if (!File.Exists(AppPaths.RadioStations)) return;
             var store = JsonSerializer.Deserialize<Store>(File.ReadAllText(AppPaths.RadioStations));
             if (store == null) return;
-            _stations = store.Stations.Where(s => IsHttp(s.Url)).ToList();
-            _recent = store.Recent.Where(s => IsHttp(s.Url)).Take(MaxRecent).ToList();
-            _log.LogInformation("{Count} saved stations", _stations.Count);
+            _recent = store.Recent.Where(s => SavedStation.IsStream(s.Url)).Take(MaxRecent).ToList();
+            foreach (var (url, played) in store.Plays ?? []) _plays[url] = played;
+            if (store.Plays == null)
+                foreach (var s in store.Stations ?? [])
+                    if (s.PlayCount > 0) _plays[s.Url] = new Played(s.LastPlayedAt, s.PlayCount);
         }
         catch (Exception ex)
         {
-            _log.LogWarning("Could not read the station list: {Message}", ex.Message);
+            _log.LogWarning("Could not read the played stations: {Message}", ex.Message);
         }
     }
 
@@ -604,12 +535,12 @@ public sealed class RadioService
         {
             Directory.CreateDirectory(Path.GetDirectoryName(AppPaths.RadioStations)!);
             var tmp = AppPaths.RadioStations + ".tmp";
-            File.WriteAllText(tmp, JsonSerializer.Serialize(new Store { Stations = _stations, Recent = _recent }, Json));
+            File.WriteAllText(tmp, JsonSerializer.Serialize(new Store { Recent = _recent, Plays = _plays }, Json));
             File.Move(tmp, AppPaths.RadioStations, true);
         }
         catch (Exception ex)
         {
-            _log.LogWarning("Could not save the station list: {Message}", ex.Message);
+            _log.LogWarning("Could not save the played stations: {Message}", ex.Message);
         }
     }
 
@@ -617,13 +548,10 @@ public sealed class RadioService
         (!string.IsNullOrEmpty(a.StationUuid) && a.StationUuid == b.StationUuid) ||
         string.Equals(a.Url.Trim(), b.Url.Trim(), StringComparison.OrdinalIgnoreCase);
 
-    private static bool IsHttp(string? url) =>
-        Uri.TryCreate(url?.Trim(), UriKind.Absolute, out var u) && (u.Scheme == Uri.UriSchemeHttp || u.Scheme == Uri.UriSchemeHttps);
-
     private static void Validate(RadioStationEntry s)
     {
         if (string.IsNullOrWhiteSpace(s.Name)) throw new ArgumentException("Station name required");
-        if (!IsHttp(s.Url)) throw new ArgumentException("Stream address must be http or https");
+        if (!SavedStation.IsStream(s.Url)) throw new ArgumentException("Stream address must be http or https");
         s.Name = s.Name.Trim();
         s.Url = s.Url.Trim();
     }

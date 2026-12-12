@@ -12,5 +12,9 @@
     <!-- the namespaces the web SDK imports by itself -->
     <Using Include="Microsoft.AspNetCore.Http" />
     <Using Include="Microsoft.Extensions.Logging" />
+    <Using Include="verpixeld.Contracts" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\verpixeld.Contracts\verpixeld.Contracts.csproj" />
   </ItemGroup>
 </Project>

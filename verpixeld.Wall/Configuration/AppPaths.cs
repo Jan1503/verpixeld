@@ -24,9 +24,7 @@ public static class AppPaths
     public static readonly string AiConfig = Path.Combine(ConfigDir, "ai.json");
     public static readonly string AlertConfig = Path.Combine(ConfigDir, "alert.json");
     public static readonly string LocalCamConfig = Path.Combine(ConfigDir, "localcam.json");
-    public static readonly string NetworkSharesConfig = Path.Combine(ConfigDir, "network_shares.json");
     public static readonly string NightModeConfig = Path.Combine(ConfigDir, "nightmode.json");
-    public static readonly string ShareEncryptionKey = Path.Combine(ConfigDir, ".share_key");
     public static readonly string AppSettings = Path.Combine(ConfigDir, "appsettings.json");
 
     // ── Data files ──

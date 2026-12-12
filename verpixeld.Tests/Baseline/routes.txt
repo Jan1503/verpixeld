@@ -15,9 +15,7 @@ DELETE /api/media/audio/{*filename}
 DELETE /api/media/music
 DELETE /api/media/videos/{*filename}
 DELETE /api/music/queue/{index:int}
-DELETE /api/network/shares/{id}
 DELETE /api/radio/recent
-DELETE /api/radio/stations/{id}
 DELETE /api/schedule/{scheduleName}
 DELETE /api/songs/history
 DELETE /api/songs/saved/{id}
@@ -139,7 +137,6 @@ GET /api/youtube/status
 GET /extensions/{name}/{file}
 GET /test
 POST /api/ai/apply
-POST /api/ai/configure
 POST /api/ai/dismiss
 POST /api/ai/edit
 POST /api/ai/gallery
@@ -256,7 +253,6 @@ POST /api/music/queue/skip
 POST /api/music/queue/video
 POST /api/music/search
 POST /api/network/cache/clear
-POST /api/network/shares
 POST /api/network/shares/{id}/play-audio/{*filePath}
 POST /api/network/shares/{id}/play/{*filePath}
 POST /api/network/shares/{id}/test
@@ -277,13 +273,9 @@ POST /api/playlist/start
 POST /api/playlist/stop
 POST /api/playlist/suspend
 POST /api/plugins/reload
-POST /api/radio/import
 POST /api/radio/next
 POST /api/radio/play
 POST /api/radio/previous
-POST /api/radio/stations
-POST /api/radio/stations/order
-POST /api/radio/stations/{id}/move
 POST /api/radio/stations/{id}/play
 POST /api/radio/stop
 POST /api/radio/titles
@@ -325,8 +317,6 @@ PUT /api/canvas/{canvasName}/zorder
 PUT /api/canvas/{name}/rotation/step/{index:int}/config
 PUT /api/favorites/{id}
 PUT /api/filters/{index:int}
-PUT /api/network/shares/{id}
-PUT /api/radio/stations/{id}
 PUT /api/settings/app
 PUT /api/settings/hardware
 PUT /api/settings/hdmi

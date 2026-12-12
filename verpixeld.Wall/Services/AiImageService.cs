@@ -6,6 +6,7 @@ using System.Text.Json.Serialization;
 using CanvasManagement;
 using SkiaSharp;
 using verpixeld.Configuration;
+using verpixeld.Walls;
 using verpixeld.Layout;
 
 namespace verpixeld.Services;
@@ -34,18 +35,15 @@ public class AiImageService
     private Timer? _scheduleTimer;
     private readonly Random _random = new();
 
-    // Configuration
-    public string Provider { get; set; } = "azure"; // "azure" or "openai"
-
-    // Azure OpenAI settings
-    public string? AzureEndpoint { get; set; }
-    public string? AzureApiKey { get; set; }
-    public string? AzureDeployment { get; set; } // Image model deployment (e.g. gpt-image-1)
-    public string AzureApiVersion { get; set; } = "2025-04-01-preview";
-
-    // OpenAI settings
-    public string? OpenAiApiKey { get; set; }
-    public string OpenAiModel { get; set; } = "dall-e-3";
+    // The same for all walls
+    private static AiAccess Access => WallScope.Shared.Ai;
+    public string Provider => Access.Provider;
+    public string? AzureEndpoint => Access.AzureEndpoint;
+    public string? AzureApiKey => Access.AzureApiKey;
+    public string? AzureDeployment => Access.AzureDeployment;
+    public string AzureApiVersion => Access.AzureApiVersion;
+    public string? OpenAiApiKey => Access.OpenAiApiKey;
+    public string OpenAiModel => Access.OpenAiModel;
 
     // Schedule settings
     public bool ScheduleEnabled { get; set; }
@@ -61,9 +59,7 @@ public class AiImageService
     public string? ScheduleLastSkip { get; private set; }
 
     // State
-    public bool IsConfigured => Provider == "azure"
-        ? !string.IsNullOrEmpty(AzureEndpoint) && !string.IsNullOrEmpty(AzureApiKey) && !string.IsNullOrEmpty(AzureDeployment)
-        : !string.IsNullOrEmpty(OpenAiApiKey);
+    public bool IsConfigured => Access.CanMakePictures;
 
     public bool IsGenerating { get; private set; }
     public bool HasImageOverlay => _imageOverlay != null;
@@ -982,24 +978,6 @@ public class AiImageService
 
     #region Configuration Persistence
 
-    public void Configure(string provider, string? azureEndpoint, string? azureApiKey,
-        string? azureDeployment, string? azureApiVersion,
-        string? openAiApiKey, string? openAiModel)
-    {
-        Provider = provider;
-
-        if (azureEndpoint != null) AzureEndpoint = azureEndpoint;
-        if (azureApiKey != null) AzureApiKey = azureApiKey;
-        if (azureDeployment != null) AzureDeployment = azureDeployment;
-        if (azureApiVersion != null) AzureApiVersion = azureApiVersion;
-
-        if (openAiApiKey != null) OpenAiApiKey = openAiApiKey;
-        if (openAiModel != null) OpenAiModel = openAiModel;
-
-        SaveConfig();
-        _log.LogInformation("Configured: provider={Provider}, configured={IsConfigured}", Provider, IsConfigured);
-    }
-
     private void LoadConfig()
     {
         try
@@ -1010,13 +988,6 @@ public class AiImageService
                 var config = JsonSerializer.Deserialize<AiConfig>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (config != null)
                 {
-                    Provider = config.Provider ?? "azure";
-                    AzureEndpoint = config.AzureEndpoint;
-                    AzureApiKey = config.AzureApiKey;
-                    AzureDeployment = config.AzureDeployment;
-                    AzureApiVersion = config.AzureApiVersion ?? "2025-04-01-preview";
-                    OpenAiApiKey = config.OpenAiApiKey;
-                    OpenAiModel = config.OpenAiModel ?? "dall-e-3";
                     ScheduleEnabled = config.ScheduleEnabled;
                     ScheduleIntervalMinutes = config.ScheduleIntervalMinutes > 0 ? config.ScheduleIntervalMinutes : 60;
                     ScheduleStyle = config.ScheduleStyle ?? "pixel-art";
@@ -1026,7 +997,6 @@ public class AiImageService
                     ScheduleLastRunUtc = config.ScheduleLastRunUtc;
                     ScheduleLastPrompt = config.ScheduleLastPrompt;
                     ScheduleLastError = config.ScheduleLastError;
-                    _log.LogInformation("Config loaded: provider={Provider}", Provider);
                 }
             }
         }
@@ -1042,13 +1012,6 @@ public class AiImageService
         {
             var config = new AiConfig
             {
-                Provider = Provider,
-                AzureEndpoint = AzureEndpoint,
-                AzureApiKey = AzureApiKey,
-                AzureDeployment = AzureDeployment,
-                AzureApiVersion = AzureApiVersion,
-                OpenAiApiKey = OpenAiApiKey,
-                OpenAiModel = OpenAiModel,
                 ScheduleEnabled = ScheduleEnabled,
                 ScheduleIntervalMinutes = ScheduleIntervalMinutes,
                 ScheduleStyle = ScheduleStyle,
@@ -1074,13 +1037,6 @@ public class AiImageService
 
     private class AiConfig
     {
-        public string? Provider { get; set; }
-        public string? AzureEndpoint { get; set; }
-        public string? AzureApiKey { get; set; }
-        public string? AzureDeployment { get; set; }
-        public string? AzureApiVersion { get; set; }
-        public string? OpenAiApiKey { get; set; }
-        public string? OpenAiModel { get; set; }
         public bool ScheduleEnabled { get; set; }
         public int ScheduleIntervalMinutes { get; set; }
         public string? ScheduleStyle { get; set; }

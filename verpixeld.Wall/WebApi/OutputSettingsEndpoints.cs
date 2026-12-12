@@ -252,21 +252,19 @@ public static class OutputSettingsEndpoints
             {
                 var body = await ReadObject(ctx);
                 var current = homeAssistant?.Snapshot() ?? new HomeAssistantOptions();
+                // Address and token belong to all walls: PUT /api/homeassistant/access, answered by the orchestrator.
                 var next = new HomeAssistantOptions
                 {
-                    Enabled = GetBool(body, "enabled", current.Enabled),
-                    BaseUrl = GetString(body, "baseUrl", current.BaseUrl),
-                    Token = GetString(body, "token", current.Token),
+                    Enabled = current.Enabled,
+                    BaseUrl = current.BaseUrl,
+                    Token = current.Token,
                     Toast = ReadToast(body, current.Toast ?? new HomeAssistantToastOptions()),
                     ExposeDevice = GetBool(body, "exposeDevice", current.ExposeDevice)
                 };
 
-                var reconnected = homeAssistant?.Apply(next) ?? false;
+                homeAssistant?.Apply(next);
                 PersistSection("HomeAssistant", new Dictionary<string, JsonNode?>
                 {
-                    ["Enabled"] = next.Enabled,
-                    ["BaseUrl"] = next.BaseUrl,
-                    ["Token"] = next.Token,
                     ["Toast"] = ToastNode(next.Toast),
                     ["ExposeDevice"] = next.ExposeDevice
                 });
@@ -280,11 +278,8 @@ public static class OutputSettingsEndpoints
                     toast = ToastDto(next.Toast),
                     exposeDevice = next.ExposeDevice,
                     mqtt = homeAssistant?.MqttAvailable ?? false,
-                    device = app.Services.GetRequiredService<HaWallDevice>().Status(),
-                    reconnected
-                }, reconnected
-                    ? "Home Assistant reconnecting with the new settings."
-                    : "Home Assistant settings saved.");
+                    device = app.Services.GetRequiredService<HaWallDevice>().Status()
+                }, "Home Assistant settings saved.");
             }
             catch (Exception ex) { return ApiResponse.Error(ex); }
         });

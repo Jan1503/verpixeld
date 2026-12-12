@@ -33,7 +33,6 @@ public sealed class WallStoreTests : IDisposable
         Assert.Equal(new Wall("living-room", "Living room", HaNames.For("living-room"), LocalOutputs: true), first);
         Assert.Equal(first, store.Default);
         var config = Path.Combine(store.FolderOf(first.Id), "Config");
-        File.WriteAllText(Path.Combine(config, "network_shares.json"), "[1]");
         File.WriteAllText(Path.Combine(config, "appsettings.json"), """
             { "HomeAssistant": { "Enabled": true, "Token": "t", "Toast": { "Enabled": true } }, "ImageCorrection": { "Gamma": 2.4 },
               "Network": { "ColorBits": 12, "Panels": [ { "Host": "10.0.0.1" } ] }, "PixTone": { "Panels": [ { "Host": "10.0.0.3" } ] },
@@ -47,11 +46,11 @@ public sealed class WallStoreTests : IDisposable
         Assert.Equal((384, 50, "network"), ((int)json["App"]!["DisplayWidth"]!, (int)json["App"]!["TargetFps"]!, (string?)json["App"]!["OutputMode"]));
         Assert.Equal(12, (int)json["Network"]!["ColorBits"]!);
         Assert.Equal(2.4, (double)json["ImageCorrection"]!["Gamma"]!);
-        Assert.Equal("t", (string?)json["HomeAssistant"]!["Token"]);
+        Assert.Null(json["HomeAssistant"]!["Token"]);   // the same for all walls, see SharedStore
+        Assert.Null(json["HomeAssistant"]!["Enabled"]);
         Assert.False((bool)json["HomeAssistant"]!["Toast"]!["Enabled"]!);
         Assert.Null(json["PixTone"]!["Panels"]);
         Assert.Null(json["Sound"]);
-        Assert.True(File.Exists(Path.Combine(store.FolderOf(wall.Id), "Config", "network_shares.json")));
 
         // it reads back as the options the wall uses
         var options = new ConfigurationBuilder().AddJsonFile(Path.Combine(store.FolderOf(wall.Id), "Config", "appsettings.json")).Build()

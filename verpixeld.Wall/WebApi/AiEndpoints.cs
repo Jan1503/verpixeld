@@ -172,44 +172,6 @@ public static class AiEndpoints
             });
         });
 
-        // Configure AI provider settings
-        group.MapPost("/configure", async (HttpContext context) =>
-        {
-            try
-            {
-                using var reader = new StreamReader(context.Request.Body);
-                var body = await reader.ReadToEndAsync();
-                var json = JsonDocument.Parse(body).RootElement;
-
-                var provider = json.TryGetProperty("provider", out var prov) ? prov.GetString() ?? "azure" : "azure";
-                var azureEndpoint = json.TryGetProperty("azureEndpoint", out var ae) ? ae.GetString() : null;
-                var azureApiKey = json.TryGetProperty("azureApiKey", out var ak) ? ak.GetString() : null;
-                var azureDeployment = json.TryGetProperty("azureDeployment", out var ad) ? ad.GetString() : null;
-                var azureChatDeployment = json.TryGetProperty("azureChatDeployment", out var acd) ? acd.GetString() : null;
-                var azureApiVersion = json.TryGetProperty("azureApiVersion", out var av) ? av.GetString() : null;
-                var openAiApiKey = json.TryGetProperty("openAiApiKey", out var ok) ? ok.GetString() : null;
-                var openAiModel = json.TryGetProperty("openAiModel", out var om) ? om.GetString() : null;
-
-                // Configure image service
-                aiService.Configure(provider, azureEndpoint, azureApiKey, azureDeployment, azureApiVersion, openAiApiKey, openAiModel);
-
-                // Configure chat service (shares Azure credentials)
-                chatService.Configure(azureEndpoint, azureApiKey, azureChatDeployment, azureApiVersion);
-
-                return Results.Json(new
-                {
-                    success = true,
-                    configured = aiService.IsConfigured,
-                    provider = aiService.Provider,
-                    message = "AI settings saved"
-                });
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message }, statusCode: 500);
-            }
-        });
-
         // Configure schedule
         group.MapPost("/schedule", async (HttpContext context) =>
         {

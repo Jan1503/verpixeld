@@ -14,11 +14,8 @@ public sealed class WallStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    // A new wall starts with copies of these, so shares, AI keys and radio stations work at once.
-    private static readonly string[] CopiedConfig = ["network_shares.json", ".share_key", "ai.json"];
-    private static readonly string[] CopiedData = ["radio_stations.json"];
-
-    // Settings a new wall takes over from the default one. The others belong to that wall: its panels and speakers.
+    // Settings a new wall takes over from the default one. The others belong to that wall, its panels and speakers,
+    // or to all walls (SharedStore).
     private static readonly string[] CopiedSections = ["ImageCorrection", "HomeAssistant"];
 
     private readonly InstallPaths _paths;
@@ -95,11 +92,7 @@ public sealed class WallStore
             Directory.CreateDirectory(data);
             JsonObject template = [];
             if (like != null)
-            {
-                CopyExisting(CopiedConfig, Path.Combine(like, "Config"), config);
-                CopyExisting(CopiedData, Path.Combine(like, "Data"), data);
                 template = new SettingsFile(Path.Combine(like, "Config", "appsettings.json")).Load() as JsonObject ?? [];
-            }
             File.WriteAllText(Path.Combine(config, "appsettings.json"), InitialSettings(template, panel, sound).ToJsonString(Json));
             WallFolderRights.Apply(_paths, FolderOf(id));
 
@@ -151,7 +144,9 @@ public sealed class WallStore
                 root[name] = section.DeepClone();
 
         // Two walls must not show every Home Assistant message twice unless someone asks for it.
-        if (root["HomeAssistant"] is JsonObject ha) SettingsFile.Section(ha, "Toast")["Enabled"] = false;
+        var ha = SettingsFile.Section(root, "HomeAssistant");
+        SettingsFile.Section(ha, "Toast")["Enabled"] = false;
+        foreach (var access in (string[])["Enabled", "BaseUrl", "Token"]) ha.Remove(access);   // the same for all walls
 
         var (width, height) = panel is { Width: > 0, Height: > 0 } ? (panel.Width, panel.Height) : (256, 128);
         var app = template["App"] as JsonObject;
@@ -209,13 +204,6 @@ public sealed class WallStore
     {
         if (_list.Walls.Exists(w => w.Id != self && string.Equals(w.Name, name, StringComparison.OrdinalIgnoreCase)))
             throw new ArgumentException($"There is already a wall called '{name}'.");
-    }
-
-    private static void CopyExisting(IEnumerable<string> names, string from, string to)
-    {
-        foreach (var name in names)
-            if (File.Exists(Path.Combine(from, name)))
-                File.Copy(Path.Combine(from, name), Path.Combine(to, name), true);
     }
 
     private string FreeId(string name)

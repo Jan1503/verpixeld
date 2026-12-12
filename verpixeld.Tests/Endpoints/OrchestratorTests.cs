@@ -29,6 +29,9 @@ public sealed class OrchestratorTests : IAsyncLifetime
         Write("root/Data/Walls/walls.json", """{ "MainName": "Living room", "Walls": [ { "Id": "hallway", "Name": "Hallway" } ] }""");
         Write("root/Data/Walls/hallway/Config/appsettings.json",
             """{ "App": { "OutputMode": "simulation", "SimulationMode": true, "DisplayWidth": 384, "DisplayHeight": 192 } }""");
+        Write("root/Data/radio_stations.json", """{ "Stations": [ { "Id": "one", "Name": "One", "Url": "http://192.0.2.1/1", "PlayCount": 3 } ] }""");
+        Write("root/Data/Walls/hallway/Data/radio_stations.json",
+            """{ "Stations": [ { "Id": "uno", "Name": "Uno", "Url": "http://192.0.2.1/1" }, { "Id": "two", "Name": "Two", "Url": "http://192.0.2.1/2" } ] }""");
 
         _app = OrchestratorApp.Create(new InstallPaths(Root), Path.Combine(_dir, "app"),
             Path.Combine(AppContext.BaseDirectory, "verpixeld.Wall.dll"), new LogService(), address: IPAddress.Loopback);
@@ -133,6 +136,73 @@ public sealed class OrchestratorTests : IAsyncLifetime
         Assert.Equal("/walls", (await _http.GetAsync("/")).Headers.Location?.ToString());
         Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/status")).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/health")).StatusCode);
+    }
+
+    private async Task<string[]> Names(string prefix, string url, string list) =>
+        [.. (await Get(prefix + url))[list]!.AsArray().Select(s => (string)s!["name"]!)];
+
+    /// <summary>Changed through any wall, there on every wall when the answer arrives.</summary>
+    [Fact]
+    public async Task Walls_share_stations_shares_and_access()
+    {
+        await AllRun(2);
+        string[] everywhere = ["", "/wall/living-room", "/wall/hallway"];
+        async Task Everywhere(string url, string list, params string[] names)
+        {
+            foreach (var prefix in everywhere) Assert.Equal(names, await Names(prefix, url, list));
+        }
+        async Task<JsonNode> Send(HttpMethod method, string url, object? body = null)
+        {
+            using var request = new HttpRequestMessage(method, url) { Content = body == null ? null : JsonContent.Create(body) };
+            using var answer = await _http.SendAsync(request);
+            return (await answer.Content.ReadFromJsonAsync<JsonNode>())!;
+        }
+
+        // what the walls had on their own has come together, each one keeps its play counts
+        await Everywhere("/api/radio/stations", "stations", "One", "Two");
+        Assert.Equal(3, (int)(await Get("/api/radio/stations"))["stations"]![0]!["playCount"]!);
+        Assert.Equal(0, (int)(await Get("/wall/hallway/api/radio/stations"))["stations"]![0]!["playCount"]!);
+
+        var added = await Send(HttpMethod.Post, "/wall/hallway/api/radio/stations", new { name = "Three", url = "http://192.0.2.1/3" });
+        var id = (string)added["station"]!["id"]!;
+        await Everywhere("/api/radio/stations", "stations", "One", "Two", "Three");
+        Assert.True((bool)(await Send(HttpMethod.Post, $"/api/radio/stations/{id}/move?delta=-5"))["success"]!);
+        Assert.True((bool)(await Send(HttpMethod.Put, $"/api/radio/stations/{id}", new { name = "Drei" }))["success"]!);
+        await Everywhere("/api/radio/stations", "stations", "Drei", "One", "Two");
+        Assert.True((bool)(await Send(HttpMethod.Post, "/api/radio/stations/order", new { ids = new[] { "two" } }))["success"]!);
+        Assert.True((bool)(await Send(HttpMethod.Delete, "/wall/living-room/api/radio/stations/one"))["success"]!);
+        await Everywhere("/api/radio/stations", "stations", "Two", "Drei");
+        Assert.False((bool)(await Send(HttpMethod.Post, "/api/radio/stations", new { name = "x", url = "ftp://x" }))["success"]!);
+        Assert.False((bool)(await Send(HttpMethod.Delete, "/api/radio/stations/nobody"))["success"]!);
+
+        var share = await Send(HttpMethod.Post, "/wall/hallway/api/network/shares",
+            new { name = "Films", server = "10.0.0.8", sharePath = "films", username = "u", password = "top secret" });
+        Assert.DoesNotContain("top secret", share.ToJsonString());
+        await Everywhere("/api/network/shares", "shares", "Films");
+        Assert.True((bool)(await Get("/wall/living-room/api/network/shares"))["shares"]![0]!["hasPassword"]!);
+
+        await Send(HttpMethod.Post, "/api/ai/configure", new { provider = "openai", openAiApiKey = "k", openAiModel = "m" });
+        await Send(HttpMethod.Put, "/api/homeassistant/access", new { enabled = false, baseUrl = "http://10.0.0.4:8123", token = "tok" });
+        foreach (var prefix in everywhere)
+        {
+            Assert.Equal("openai", (string?)(await Get(prefix + "/api/ai/status"))["provider"]);
+            Assert.Equal("http://10.0.0.4:8123", (string?)(await Get(prefix + "/api/settings/homeassistant"))["data"]!["baseUrl"]);
+        }
+
+        // a wall that comes later and one that starts again know it all, and no wall has written any of it down
+        await _http.PostAsJsonAsync("/api/walls", new { name = "Kitchen" });
+        await _http.PostAsync("/api/walls/hallway/restart", null);
+        await AllRun(3);
+        Assert.Equal(["Two", "Drei"], await Names("/wall/kitchen", "/api/radio/stations", "stations"));
+        Assert.Equal(["Films"], await Names("/wall/hallway", "/api/network/shares", "shares"));
+        foreach (var file in Directory.GetFiles(Path.Combine(Root, "Data", "Walls"), "*.json", SearchOption.AllDirectories))
+        {
+            var text = await File.ReadAllTextAsync(file);
+            Assert.DoesNotContain("top secret", text);
+            Assert.DoesNotContain("10.0.0.4", text);
+            Assert.DoesNotContain("Drei", text);
+        }
+        Assert.DoesNotContain("top secret", await File.ReadAllTextAsync(Path.Combine(Root, "Config", "shared.json")));
     }
 
     /// <summary>A panel learns where to reach the API from its wall; the default one without its name, as ever.</summary>

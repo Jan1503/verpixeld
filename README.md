@@ -169,6 +169,8 @@ There is no first or main wall any more. verpixeld is an orchestrator that drive
 
 Every wall has its page under `/wall/<id>/` and its API under `/wall/<id>/api/…`. One of them is the **default wall**: it answers addresses that name no wall, so panels, scripts and automations that call `/api/…` work as before. You choose it on the overview.
 
+**The same for all walls:** the connection to Home Assistant, the access to the AI services, network shares and saved radio stations exist once. Change them on the page of any wall, and every wall has the change at once. Whether a wall shows toasts, when it makes AI pictures and what it played stays its own. At the first start the copies the walls had so far come together: of the access data those of the default wall count, shares and stations of all walls are united. If a share password cannot be read, the log says so and you enter it again.
+
 **Updating:** the first start copies the settings and data of the former host wall to `Data/Walls/<id>/` and writes `Config/orchestrator.json`. Nothing old is changed or deleted, so going back to the version before is possible; what you change in the new version is not in the old files then. Names in Home Assistant stay the same. Settings from environment variables (`Network__Host`, `App__…`) are read once, at that first start; only `WebServer__…` is still read at every start.
 
 ### 2026-12-11 — Game controllers and HDMI at a Pi receiver
@@ -181,7 +183,7 @@ The receiver can also show the picture on the Pi's HDMI port: scaled in whole mu
 
 Settings → **Walls** adds a second (third …) wall with its own layouts, schedule, rotation, night mode, media player and settings. Give it a name and the address of its panel: an RP2350 panel, or a Raspberry Pi with a HUB75 wall that runs the slim [verpixeld receiver](https://github.com/Jan1503/verpixeld-receiver). Size and format come from the panel. A picker at the top of the page switches between the walls; the page of an extra wall is `/wall/<id>/`, its API `/wall/<id>/api/…`.
 
-Each extra wall is its own verpixeld process, started and watched by the host (about 150 MB without video). It listens on the host itself only, starts again when it ends, and stops with the host. Its files are in `Data/Walls/<id>/`, so a container needs no new volume or port. A new wall starts with copies of the Home Assistant connection, image correction, network shares, AI keys and radio stations; after that nothing is shared except media files, extensions, filters and fonts. Home Assistant gets one device per wall ("verpixeld Hallway"), the names of the first wall stay as they were. Notification toasts are off on a new wall until you turn them on.
+Each extra wall is its own verpixeld process, started and watched by the host (about 150 MB without video). It listens on the host itself only, starts again when it ends, and stops with the host. Its files are in `Data/Walls/<id>/`, so a container needs no new volume or port. A new wall starts with copies of the Home Assistant connection, image correction, network shares, AI keys and radio stations; after that nothing is shared except media files, extensions, filters and fonts (since 2026-12-12 connection, shares, keys and stations are the same for all walls). Home Assistant gets one device per wall ("verpixeld Hallway"), the names of the first wall stay as they were. Notification toasts are off on a new wall until you turn them on.
 
 To make one big picture out of several panels, stay with Settings → Network.
 
@@ -666,7 +668,7 @@ Two programs lie in one folder:
 
 | Program | What it does |
 |---------|--------------|
-| **Orchestrator** (`verpixeld.dll`, the one you start) | Web page, HTTPS and certificate, list of walls (`Config/orchestrator.json`), start and supervision of their processes, and the way to them: `/wall/<id>/…` goes to that wall, everything that names none to the default wall. It has no canvas, no output and no player |
+| **Orchestrator** (`verpixeld.dll`, the one you start) | Web page, HTTPS and certificate, list of walls (`Config/orchestrator.json`), settings all walls have in common (`Config/shared.json`: Home Assistant and AI access, network shares, radio stations), start and supervision of their processes, and the way to them: `/wall/<id>/…` goes to that wall, everything that names none to the default wall. It has no canvas, no output and no player |
 | **Wall** (`verpixeld.Wall.dll`, one process per wall) | Everything below. It listens on the machine itself only, reads and writes `Data/Walls/<id>/`, and knows no other wall |
 
 ```mermaid
@@ -924,7 +926,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/media/current-thumbnail` | Picture of what plays now |
 | `GET` | `/api/media/audio-tracks-current` | Audio tracks of what plays now |
 | `POST` | `/api/media/audio-track` | Switch audio track (`index=`) |
-| `GET` | `/api/radio/stations` | Saved radio stations (also `POST`, `PUT /{id}`, `DELETE /{id}`, `/{id}/play`, `/{id}/move`) |
+| `GET` | `/api/radio/stations` | Saved radio stations, the same on all walls (also `POST`, `PUT /{id}`, `DELETE /{id}`, `/{id}/play`, `/{id}/move`) |
 | `GET` | `/api/radio/search` | Radio Browser search (`name`, `tag`, `country`, `order`) |
 | `GET` | `/api/radio/now` | Station, song title, earlier songs, sleep timer |
 | `GET`/`POST` | `/api/alarms` | Radio alarms (`DELETE /{id}`, `/{id}/test`, `/stop`) |
@@ -951,7 +953,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/ai/gallery/{filename}` | Get a gallery image as base64 |
 | `DELETE` | `/api/ai/gallery/{filename}` | Delete a gallery image |
 | `GET` | `/api/ai/status` | AI provider status and configuration |
-| `POST` | `/api/ai/configure` | Configure AI provider (Azure/OpenAI) |
+| `POST` | `/api/ai/configure` | Configure AI provider (Azure/OpenAI) for all walls |
 | `POST` | `/api/ai/schedule` | Configure scheduled auto-generation |
 | `GET` | `/api/ai/history` | Get generation history |
 | `GET` | `/api/voice/status` | Voice assistant status, config, and last command info |
@@ -978,6 +980,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/settings/seam/preview` | Host-side wall grey (`{ "level": 0..255 }` or `-1` to stop) |
 | `POST` | `/api/plugins/reload` | Unload+reload extension and filter DLLs; restore running canvases |
 | `GET` | `/api/homeassistant/status` | HA connection, entity count, MQTT device snapshot |
+| `PUT` | `/api/homeassistant/access` | Address and token for all walls (`enabled`, `baseUrl`, `token`; what is missing stays) |
 | `GET` | `/api/homeassistant/entities` | Known HA entities (`?q=` / `?domain=`) |
 | `POST` | `/api/homeassistant/toast` | Queue a wall toast (does not go through HA) |
 | `POST` | `/api/homeassistant/notify` | Same overlay as MQTT `notify.verpixeld_wall` (REST / `notify.rest`) |
@@ -1277,7 +1280,7 @@ This is a personal LED-display project. It is **not affiliated with** id Softwar
 
 Those are **game assets / trademarks**, not covered by the id Tech 3 GPL (engine source only). They must **not** go into a public GitHub tree. The C# screensaver code can stay; replace or omit the logo/font before publishing CanvasManagement.
 
-**Do not commit** runtime secrets: `server.pfx`, `Config/` (API keys, SMB `.share_key`), `appsettings.json` with real passwords/IPs. Use a sanitized template.
+**Do not commit** runtime secrets: `server.pfx`, `Config/` (`shared.json` with API keys and the Home Assistant token, SMB `.share_key`), `appsettings.json` with real passwords/IPs. Use a sanitized template.
 
 If you believe something here infringes your rights, contact the maintainer and it will be reviewed and removed if necessary.
 

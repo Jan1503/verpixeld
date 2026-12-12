@@ -450,14 +450,15 @@ function updateHaHint(ha) {
 
 async function saveHomeAssistant() {
   const body = {
-    enabled: checked('ha-enabled'),
-    baseUrl: val('ha-baseurl'),
-    token: val('ha-token'),
     exposeDevice: document.getElementById('ha-expose-device')
       ? checked('ha-expose-device') : true,
     toast: readHaToast()
   };
   try {
+    // the way to Home Assistant is the same for all walls, the rest belongs to this one
+    await api.put('/api/homeassistant/access', {
+      enabled: checked('ha-enabled'), baseUrl: val('ha-baseurl'), token: val('ha-token')
+    });
     const r = await api.put('/api/settings/homeassistant', body);
     const d = r.data || r;
     updateHaHint(d);

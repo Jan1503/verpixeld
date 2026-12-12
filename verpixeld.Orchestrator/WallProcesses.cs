@@ -21,6 +21,7 @@ public sealed class WallProcesses : IDisposable
     private const int SilentAfter = 5;
 
     private readonly WallStore _store;
+    private readonly SharedStore _shared;
     private readonly InstallPaths _paths;
     private readonly string _program;
     private readonly LogService _output;
@@ -31,9 +32,11 @@ public sealed class WallProcesses : IDisposable
     private bool _stopped;
 
     /// <param name="program">verpixeld.Wall.dll</param>
-    public WallProcesses(WallStore store, InstallPaths paths, string program, LogService output, ILogger<WallProcesses> log)
+    public WallProcesses(WallStore store, SharedStore shared, InstallPaths paths, string program, LogService output,
+        ILogger<WallProcesses> log)
     {
         _store = store;
+        _shared = shared;
         _paths = paths;
         _program = program;
         _output = output;
@@ -100,13 +103,12 @@ public sealed class WallProcesses : IDisposable
         return (r.State, r.Status, memory, r.Restarts);
     }
 
-    /// <summary>The address or the default wall changed: tell every wall now instead of with the next round.</summary>
+    /// <summary>Something all walls need changed: tell every wall now instead of with the next round.</summary>
     public async Task ShareAsync()
     {
         List<Runner> all;
         lock (_gate) all = [.. _runners.Values];
-        foreach (var r in all)
-            if (r.State is "running" or "silent") await ShareAsync(r).ConfigureAwait(false);
+        await Task.WhenAll(all.Where(r => r.State is "running" or "silent").Select(ShareAsync)).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -114,14 +116,24 @@ public sealed class WallProcesses : IDisposable
     ///     that form keep working.
     /// </summary>
     private WallShared SharedFor(Wall wall) => new(
-        _store.Address is not { } address ? null : _store.Default?.Id == wall.Id ? address : $"{address}/wall/{wall.Id}");
+        _store.Address is not { } address ? null : _store.Default?.Id == wall.Id ? address : $"{address}/wall/{wall.Id}",
+        _shared.Current);
 
     private async Task ShareAsync(Runner r)
     {
-        var shared = SharedFor(r.Wall);
-        if (shared == r.Told) return;
         try
         {
+            // One at a time, so an older state never arrives after a newer one.
+            await r.Sharing.WaitAsync(r.Stop.Token).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            return;
+        }
+        try
+        {
+            var shared = SharedFor(r.Wall);
+            if (shared == r.Told) return;
             using var request = Internal(r, HttpMethod.Put, WallProcess.SharedPath);
             request.Content = JsonContent.Create(shared);
             using var answer = await _http.SendAsync(request, r.Stop.Token).ConfigureAwait(false);
@@ -130,6 +142,10 @@ public sealed class WallProcesses : IDisposable
         catch (Exception e) when (e is HttpRequestException or OperationCanceledException)
         {
             // the next round tries again
+        }
+        finally
+        {
+            r.Sharing.Release();
         }
     }
 
@@ -304,6 +320,7 @@ public sealed class WallProcesses : IDisposable
     {
         public Wall Wall { get; } = wall;
         public CancellationTokenSource Stop { get; } = new();
+        public SemaphoreSlim Sharing { get; } = new(1, 1);
         public Task Loop = Task.CompletedTask;
         public volatile Process? Process;
         public volatile string State = "starting";

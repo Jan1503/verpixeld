@@ -1,13 +1,13 @@
 using System.Text;
 using System.Text.Json;
-using verpixeld.Configuration;
+using verpixeld.Walls;
 
 namespace verpixeld.Services;
 
 /// <summary>
 ///     Azure OpenAI Chat Completion service for intent classification, Q&amp;A, and conversational AI.
 ///     Separated from AiImageService to maintain clean separation of concerns.
-///     Shares the same ai_config.json for Azure credentials but manages chat-specific settings independently.
+///     Endpoint and keys are the same for all walls (<see cref="WallScope.Shared" />).
 /// </summary>
 [LogTag("AI")]
 public class AiChatService
@@ -15,27 +15,19 @@ public class AiChatService
     private readonly ILogger<AiChatService> _log;
 
     private readonly HttpClient _httpClient;
-    private readonly string _configPath;
 
-    // Azure connection (shared credentials, loaded from same config file)
-    public string? AzureEndpoint { get; set; }
-    public string? AzureApiKey { get; set; }
-    public string? AzureChatDeployment { get; set; }
-    public string AzureApiVersion { get; set; } = "2025-04-01-preview";
+    private static AiAccess Access => WallScope.Shared.Ai;
+    public string? AzureEndpoint => Access.AzureEndpoint;
+    public string? AzureApiKey => Access.AzureApiKey;
+    public string? AzureChatDeployment => Access.AzureChatDeployment;
+    public string AzureApiVersion => Access.AzureApiVersion;
 
-    public bool IsConfigured =>
-        !string.IsNullOrEmpty(AzureEndpoint) &&
-        !string.IsNullOrEmpty(AzureApiKey) &&
-        !string.IsNullOrEmpty(AzureChatDeployment);
+    public bool IsConfigured => Access.CanChat;
 
     public AiChatService(ILogger<AiChatService> log)
     {
         _log = log;
         _httpClient = new HttpClient { Timeout = TimeSpan.FromSeconds(30) };
-
-        _configPath = AppPaths.AiConfig;
-
-        LoadConfig();
     }
 
     /// <summary>
@@ -119,84 +111,5 @@ public class AiChatService
             _log.LogError("Chat: Error: {Message}", ex.Message);
             return null;
         }
-    }
-
-    /// <summary>
-    ///     Update chat configuration. Also updates shared Azure credentials in the config file.
-    /// </summary>
-    public void Configure(string? azureEndpoint, string? azureApiKey, string? azureChatDeployment, string? azureApiVersion)
-    {
-        if (azureEndpoint != null) AzureEndpoint = azureEndpoint;
-        if (azureApiKey != null) AzureApiKey = azureApiKey;
-        if (azureChatDeployment != null) AzureChatDeployment = azureChatDeployment;
-        if (azureApiVersion != null) AzureApiVersion = azureApiVersion;
-
-        SaveConfig();
-        _log.LogInformation("Chat: Configured: deployment={AzureChatDeployment}, configured={IsConfigured}", AzureChatDeployment, IsConfigured);
-    }
-
-    private void LoadConfig()
-    {
-        try
-        {
-            if (!File.Exists(_configPath)) return;
-            var json = File.ReadAllText(_configPath);
-            var config = JsonSerializer.Deserialize<ChatConfig>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            if (config == null) return;
-
-            // Load shared Azure credentials
-            AzureEndpoint = config.AzureEndpoint;
-            AzureApiKey = config.AzureApiKey;
-            AzureApiVersion = config.AzureApiVersion ?? "2025-04-01-preview";
-
-            // Load chat-specific setting
-            AzureChatDeployment = config.AzureChatDeployment;
-
-            _log.LogInformation("Chat: Config loaded: deployment={Value}", AzureChatDeployment ?? "not set");
-        }
-        catch (Exception ex)
-        {
-            _log.LogError("Chat: Failed to load config: {Message}", ex.Message);
-        }
-    }
-
-    private void SaveConfig()
-    {
-        try
-        {
-            // Read existing config to preserve image-service fields
-            Dictionary<string, JsonElement>? existing = null;
-            if (File.Exists(_configPath))
-            {
-                var existingJson = File.ReadAllText(_configPath);
-                existing = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(existingJson);
-            }
-
-            existing ??= new Dictionary<string, JsonElement>();
-
-            // Update only our fields
-            existing["AzureEndpoint"] = JsonSerializer.SerializeToElement(AzureEndpoint);
-            existing["AzureApiKey"] = JsonSerializer.SerializeToElement(AzureApiKey);
-            existing["AzureChatDeployment"] = JsonSerializer.SerializeToElement(AzureChatDeployment);
-            existing["AzureApiVersion"] = JsonSerializer.SerializeToElement(AzureApiVersion);
-
-            var json = JsonSerializer.Serialize(existing, new JsonSerializerOptions { WriteIndented = true });
-            FileHelper.AtomicWriteAllText(_configPath, json);
-        }
-        catch (Exception ex)
-        {
-            _log.LogError("Chat: Failed to save config: {Message}", ex.Message);
-        }
-    }
-
-    /// <summary>
-    ///     Minimal config model for reading shared fields from ai_config.json.
-    /// </summary>
-    private class ChatConfig
-    {
-        public string? AzureEndpoint { get; set; }
-        public string? AzureApiKey { get; set; }
-        public string? AzureChatDeployment { get; set; }
-        public string? AzureApiVersion { get; set; }
     }
 }

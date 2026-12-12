@@ -3,7 +3,7 @@ using verpixeld.MediaPlayer;
 namespace verpixeld.WebApi;
 
 /// <summary>
-///     API endpoints for managing SMB network shares
+///     API endpoints for browsing and playing from SMB shares. Adding and changing them is the orchestrator's job.
 /// </summary>
 [LogTag("NETWORK")]
 public static class NetworkShareEndpoints
@@ -42,95 +42,10 @@ public static class NetworkShareEndpoints
                     s.SharePath,
                     s.Domain,
                     s.Username,
-                    hasPassword = !string.IsNullOrEmpty(s.EncryptedPassword),
+                    hasPassword = !string.IsNullOrEmpty(s.Password),
                     s.IsDefault,
-                    displayUrl = s.GetDisplayUrl()
+                    displayUrl = s.DisplayUrl()
                 })
-            });
-        });
-
-        // Add a new share
-        group.MapPost("/shares", (NetworkShareRequest request) =>
-        {
-            if (string.IsNullOrWhiteSpace(request.Name) ||
-                string.IsNullOrWhiteSpace(request.Server))
-                return Results.Json(new { success = false, message = "Name and server are required" });
-
-            var share = shareService.AddShare(
-                request.Name,
-                request.Server,
-                request.SharePath ?? "",
-                request.Domain,
-                request.Username,
-                request.Password
-            );
-
-            return Results.Json(new
-            {
-                success = true,
-                message = $"Share added: {share.Name}",
-                share = new
-                {
-                    share.Id,
-                    share.Name,
-                    share.Server,
-                    share.SharePath,
-                    share.Domain,
-                    share.Username,
-                    hasPassword = !string.IsNullOrEmpty(share.EncryptedPassword),
-                    share.IsDefault,
-                    displayUrl = share.GetDisplayUrl()
-                }
-            });
-        });
-
-        // Update a share
-        group.MapPut("/shares/{id}", (string id, NetworkShareRequest request) =>
-        {
-            var success = shareService.UpdateShare(
-                id,
-                request.Name,
-                request.Server,
-                request.SharePath,
-                request.Domain,
-                request.Username,
-                request.Password,
-                request.IsDefault
-            );
-
-            if (!success) return Results.Json(new { success = false, message = "Share not found" });
-
-            var share = shareService.GetShare(id);
-            return Results.Json(new
-            {
-                success = true,
-                message = "Share updated",
-                share = share != null
-                    ? new
-                    {
-                        share.Id,
-                        share.Name,
-                        share.Server,
-                        share.SharePath,
-                        share.Domain,
-                        share.Username,
-                        hasPassword = !string.IsNullOrEmpty(share.EncryptedPassword),
-                        share.IsDefault,
-                        displayUrl = share.GetDisplayUrl()
-                    }
-                    : null
-            });
-        });
-
-        // Delete a share
-        group.MapDelete("/shares/{id}", (string id) =>
-        {
-            var success = shareService.RemoveShare(id);
-
-            return Results.Json(new
-            {
-                success,
-                message = success ? "Share removed" : "Share not found"
             });
         });
 

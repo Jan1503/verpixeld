@@ -19,6 +19,9 @@ public static class OrchestratorApp
         WallMigration.Run(paths, appDir, HostSetup.EnvironmentName, Environment.GetEnvironmentVariables(),
             line => Console.WriteLine($"[WALLS] {line}"));
 
+        var walls = new WallStore(paths);
+        var shared = SharedMigration.Run(paths, walls, line => Console.WriteLine($"[SHARED] {line}"));
+
         var saved = Path.Combine(paths.Config, "appsettings.json");
         var builder = HostSetup.CreateBuilder("verpixeld");
         builder.Configuration
@@ -37,9 +40,10 @@ public static class OrchestratorApp
         if (certificate is { HasPrivateKey: false }) certificate = null;
         builder.WebHost.ConfigureKestrel(o => Listen(o, address ?? IPAddress.IPv6Any, server, certificate));
 
-        builder.Services.AddSingleton(new WallStore(paths));
-        builder.Services.AddSingleton(sp => new WallProcesses(sp.GetRequiredService<WallStore>(), paths, wallProgram,
-            logService, sp.GetRequiredService<ILogger<WallProcesses>>()));
+        builder.Services.AddSingleton(walls);
+        builder.Services.AddSingleton(shared);
+        builder.Services.AddSingleton(sp => new WallProcesses(sp.GetRequiredService<WallStore>(), shared, paths,
+            wallProgram, logService, sp.GetRequiredService<ILogger<WallProcesses>>()));
 
         var app = builder.Build();
         var store = app.Services.GetRequiredService<WallStore>();
@@ -59,6 +63,7 @@ public static class OrchestratorApp
         // In a container only the Config volume is kept; on a Pi the settings lie next to the program.
         app.MapCertificateEndpoints(certificates, new SettingsFile(
             InstallPaths.RunningInContainer() ? saved : Path.Combine(appDir, "appsettings.json")));
+        app.MapSharedEndpoints(shared, processes);
         app.MapWallEndpoints(store, processes);
         return app;
     }

@@ -1,14 +1,14 @@
-using System.Text.Json;
 using verpixeld.MediaPlayer;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
 
-/// <summary>Internet radio: saved stations, Radio Browser search, now playing, sleep timer.</summary>
+/// <summary>
+///     Internet radio: saved stations, Radio Browser search, now playing, sleep timer. Changes to the saved stations
+///     are the orchestrator's job, all walls have the same.
+/// </summary>
 public static class RadioEndpoints
 {
-    private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
-
     public sealed class StationBody
     {
         public string? Name { get; set; }
@@ -39,11 +39,6 @@ public static class RadioEndpoints
         };
     }
 
-    public sealed class OrderBody
-    {
-        public List<string> Ids { get; set; } = new();
-    }
-
     private static object View(RadioStationEntry s) => new
     {
         s.Id, s.Name, s.Url, s.Favicon, s.Homepage, s.Tags, s.Country, s.CountryCode, s.Language,
@@ -65,44 +60,6 @@ public static class RadioEndpoints
 
         group.MapGet("/stations", () =>
             Results.Json(new { success = true, stations = radio.Stations.Select(View), current = radio.CurrentIndex }));
-
-        group.MapPost("/stations", (StationBody body) =>
-        {
-            try
-            {
-                var s = radio.Add(body.ToEntry());
-                return Results.Json(new { success = true, station = View(s) });
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.Json(new { success = false, message = ex.Message });
-            }
-        });
-
-        group.MapPut("/stations/{id}", (string id, StationBody body) =>
-        {
-            try
-            {
-                var ok = radio.Update(id, body.Name, body.Url, body.Favicon, body.Tags);
-                return Results.Json(new { success = ok, message = ok ? null : "Station not found" });
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.Json(new { success = false, message = ex.Message });
-            }
-        });
-
-        group.MapDelete("/stations/{id}", (string id) =>
-            Results.Json(new { success = radio.Remove(id) }));
-
-        group.MapPost("/stations/{id}/move", (string id, int delta) =>
-            Results.Json(new { success = radio.Move(id, delta) }));
-
-        group.MapPost("/stations/order", (OrderBody body) =>
-        {
-            radio.Reorder(body.Ids);
-            return Results.Json(new { success = true });
-        });
 
         group.MapPost("/stations/{id}/play", async (string id) =>
             Results.Json(new { success = await radio.PlayAsync(id) }));
@@ -190,21 +147,6 @@ public static class RadioEndpoints
 
         group.MapGet("/export", () =>
             Results.File(System.Text.Encoding.UTF8.GetBytes(radio.Export()), "application/json", "radio-stations.json"));
-
-        group.MapPost("/import", async (HttpRequest request, bool? replace) =>
-        {
-            try
-            {
-                var list = await JsonSerializer.DeserializeAsync<List<RadioStationEntry>>(request.Body, Web)
-                           ?? new List<RadioStationEntry>();
-                var added = radio.Import(list, replace ?? false);
-                return Results.Json(new { success = true, added });
-            }
-            catch (JsonException ex)
-            {
-                return Results.Json(new { success = false, message = "Not a station list: " + ex.Message });
-            }
-        });
 
         // ---- alarm clock ----------------------------------------------------------------
         var alarms = app.Services.GetRequiredService<AlarmService>();
