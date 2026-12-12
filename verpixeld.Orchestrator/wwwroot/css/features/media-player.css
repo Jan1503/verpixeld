@@ -68,11 +68,6 @@
   color: var(--color-accent);
 }
 
-/* Progress Bar - Clickable for seeking */
-.media-progress-container {
-  margin-bottom: var(--spacing-md);
-}
-
 .media-progress-bar {
   height: 8px;
   background: var(--color-bg-tertiary);
@@ -114,39 +109,12 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.3);
 }
 
-/* Time display */
-.media-time-display {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  gap: var(--spacing-xs);
-  margin-top: var(--spacing-xs);
-  font-size: var(--font-size-xs);
-  font-family: var(--font-mono);
-  color: var(--color-text-muted);
-}
-
-.media-time-display span {
-  min-width: 40px;
-}
-
 #media-time-current {
   text-align: left;
 }
 
 #media-time-duration {
   text-align: right;
-}
-
-/* Volume Control */
-.media-volume-section {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  padding: var(--spacing-md);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
-  margin-bottom: var(--spacing-lg);
 }
 
 .media-mute-btn {
@@ -291,22 +259,6 @@
   font-family: var(--font-mono);
 }
 
-/* Upload Section */
-.media-upload-section {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-md);
-  margin-bottom: var(--spacing-lg);
-  flex-wrap: wrap;
-}
-
-.media-upload-btn {
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: var(--spacing-xs);
-}
-
 /* Video List */
 .media-video-list {
   display: flex;
@@ -381,23 +333,6 @@
   margin-bottom: var(--spacing-lg);
 }
 
-.media-music-header {
-  display: flex;
-  align-items: center;
-  gap: var(--spacing-sm);
-  margin-bottom: var(--spacing-md);
-  flex-wrap: wrap;
-}
-
-.media-music-icon {
-  font-size: 1.2rem;
-}
-
-.media-music-title {
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
-}
-
 .media-music-status {
   margin-left: auto;
   font-size: var(--font-size-sm);
@@ -437,46 +372,6 @@
   background: var(--color-bg-primary);
   color: var(--color-text-primary);
   font-size: var(--font-size-sm);
-}
-
-/* Tips Section */
-.media-tips {
-  margin-top: var(--spacing-md);
-}
-
-.media-tips details {
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
-  padding: var(--spacing-md);
-}
-
-.media-tips summary {
-  cursor: pointer;
-  font-weight: var(--font-weight-medium);
-  color: var(--color-text-primary);
-  user-select: none;
-}
-
-.media-tips summary:hover {
-  color: var(--color-accent);
-}
-
-.media-tips ul {
-  margin: var(--spacing-md) 0 0 var(--spacing-lg);
-  padding: 0;
-}
-
-.media-tips li {
-  margin-bottom: var(--spacing-xs);
-}
-
-.media-tips a {
-  color: var(--color-accent);
-  text-decoration: none;
-}
-
-.media-tips a:hover {
-  text-decoration: underline;
 }
 
 /* Audio Button */
@@ -556,20 +451,11 @@
     width: 100%;
   }
   
-  .media-music-header {
-    flex-wrap: wrap;
-  }
-  
   .media-music-status {
     margin-left: 0;
     margin-top: var(--spacing-xs);
     width: 100%;
     text-align: center;
-  }
-  
-  .media-upload-section {
-    flex-direction: column;
-    align-items: stretch;
   }
   
   .media-canvas-selector {
@@ -585,46 +471,6 @@
 /* ============================================================================
    MEDIA SUB-TABS - Videos/Audio toggle within Local Media section
    ============================================================================ */
-
-.media-sub-tabs {
-  display: flex;
-  gap: var(--spacing-xs);
-  margin-bottom: var(--spacing-md);
-  padding: var(--spacing-xs);
-  background: var(--color-bg-secondary);
-  border-radius: var(--radius-md);
-}
-
-.media-sub-tab {
-  flex: 1;
-  padding: var(--spacing-sm) var(--spacing-md);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-sm);
-  color: var(--color-text-muted);
-  font-size: 0.9rem;
-  font-weight: 500;
-  cursor: pointer;
-  transition: all 0.2s ease;
-}
-
-.media-sub-tab:hover {
-  background: var(--color-bg-hover);
-  color: var(--color-text);
-}
-
-.media-sub-tab.active {
-  background: var(--color-primary);
-  color: white;
-}
-
-.media-sub-panel {
-  display: none;
-}
-
-.media-sub-panel.active {
-  display: block;
-}
 
 /* ============================================================================
    YOUTUBE - YouTube video playback

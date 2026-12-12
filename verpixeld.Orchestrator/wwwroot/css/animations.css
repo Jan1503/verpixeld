@@ -54,25 +54,21 @@
 }
 
 /* Section entrance animations */
-.section.collapsible,
-.dashboard-card.collapsible {
+.section.collapsible {
   opacity: 0;
   transform: translateY(20px);
   animation: sectionFadeIn 0.5s ease-out forwards;
 }
 
-.section.collapsible[data-anim-delay="1"],
-.dashboard-card.collapsible[data-anim-delay="1"] {
+.section.collapsible[data-anim-delay="1"] {
   animation-delay: 0.2s;
 }
 
-.section.collapsible[data-anim-delay="2"],
-.dashboard-card.collapsible[data-anim-delay="2"] {
+.section.collapsible[data-anim-delay="2"] {
   animation-delay: 0.35s;
 }
 
-.section.collapsible[data-anim-delay="3"],
-.dashboard-card.collapsible[data-anim-delay="3"] {
+.section.collapsible[data-anim-delay="3"] {
   animation-delay: 0.5s;
 }
 
@@ -94,8 +90,7 @@
 @media (prefers-reduced-motion: reduce) {
   .animate-in,
   .filter-stats .stat-item,
-  .section.collapsible,
-  .dashboard-card.collapsible {
+  .section.collapsible {
     opacity: 1;
     transform: none;
     animation: none;

@@ -4,14 +4,12 @@
 
 import { API_BASE, ICONS, wallKey } from '../constants.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
-import { loadCanvasStack } from './canvas-stack.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
 import { editExtensionParameters, geoPickPlace, haPickEntity, leafKind, readFieldValue, renderField, setupPageLink } from './extension-management.js';
 import { assignExtensionToCanvas } from './layout-management.js';
 import { openPlaylistDialog } from './playlist.js';
-import { deleteSavedLayout, fetchSavedLayouts, loadSavedLayout, setAsDefaultLayout } from './saved-layouts.js';
+import { deleteSavedLayout, loadSavedLayout, setAsDefaultLayout } from './saved-layouts.js';
 import { showConfirm, showMessage, showPrompt } from '../ui/modal.js';
-import { switchTab } from '../ui/tabs.js';
 import { escapeHtml, notifyError, onAction, wire } from '../utils/helpers.js';
 import { refreshAllCanvasSelectors } from './canvas-selectors.js';
 import { renderCanvasEffects } from './canvas-effects.js';
@@ -500,7 +498,6 @@ function unmountStudio() {
   if (panel) panel.innerHTML = '';
   _studioMounted = false;
   layerEditor.open = false;
-  if (typeof loadCanvasStack === 'function') loadCanvasStack();
 }
 
 // Studio is a real tab: mount on enter, unmount on leave.
@@ -509,11 +506,6 @@ window.addEventListener('tabChanged', (e) => {
   if (t === 'studio') mountStudio();
   else unmountStudio();
 });
-
-// Back-compat: any old caller just navigates to the Studio tab.
-function openLayerEditor() {
-  if (typeof switchTab === 'function') switchTab('studio');
-}
 
 // Suspend rotation while editing; show a badge if something was actually running.
 async function leSuspendRotation() {
@@ -532,12 +524,6 @@ function leResumeRotation() {
   // Fire-and-forget; the editor is closing.
   try { window.api.post('/api/playlist/resume', {}); } catch (e) { /* ignore */ }
   try { window.api.post('/api/rotations/resume-all', {}); } catch (e) { /* ignore */ }
-}
-
-function closeLayerEditor() {
-  // Back-compat alias — the Studio now lives in a tab; leave by switching away.
-  if (typeof switchTab === 'function') switchTab('studio');
-  else unmountStudio();
 }
 
 async function refreshLayerEditor(opts) {
@@ -1091,11 +1077,6 @@ function lePresetGeom(kind) {
   }
 }
 
-async function layerEditorPreset(kind) {
-  const g = lePresetGeom(kind);
-  if (g) await leCreateCanvas(g);
-}
-
 async function layerEditorFillWall() {
   await layerEditorFit('full');
 }
@@ -1199,23 +1180,6 @@ async function layerEditorAdd() {
     await refreshLayerEditor();
   } catch (e) {
     if (typeof showMessage === 'function') showMessage('Create failed: ' + e.message, 'error');
-  }
-}
-
-function layerEditorAssign() {
-  if (!layerEditor.selected) {
-    if (typeof showMessage === 'function') showMessage('Select a canvas first', 'info');
-    return;
-  }
-  if (LE_SYS.includes(layerEditor.selected)) {
-    if (typeof showMessage === 'function')
-      showMessage('Host overlay — pick another canvas for content', 'info');
-    return;
-  }
-  if (typeof assignExtensionToCanvas === 'function') {
-    assignExtensionToCanvas(layerEditor.selected);
-    // Pull fresh state once the picker has likely applied the assignment.
-    setTimeout(() => { if (layerEditor.open) refreshLayerEditor(); }, 1500);
   }
 }
 
@@ -1354,16 +1318,6 @@ async function layerEditorSetTransparent(on) {
   }
 }
 
-function layerEditorEditParams() {
-  if (!layerEditor.selected) {
-    if (typeof showMessage === 'function') showMessage('Select a canvas first', 'info');
-    return;
-  }
-  if (typeof editExtensionParameters === 'function') {
-    editExtensionParameters(layerEditor.selected);
-  }
-}
-
 async function layerEditorRename() {
   const name = layerEditor.selected;
   if (!name) { if (typeof showMessage === 'function') showMessage('Select a canvas first', 'info'); return; }
@@ -1460,7 +1414,6 @@ async function leSaveSceneConfirm() {
     leSaveSceneClose();
     const el = document.getElementById('le-scene');
     if (el) el.textContent = name;
-    if (typeof fetchSavedLayouts === 'function') fetchSavedLayouts();
   } catch (e) {
     if (typeof showMessage === 'function') showMessage('Save failed: ' + (e.message || e), 'error');
   }
@@ -2217,4 +2170,3 @@ function ensureLayerEditorStyles() {
   el.textContent = css;
   document.head.appendChild(el);
 }
-

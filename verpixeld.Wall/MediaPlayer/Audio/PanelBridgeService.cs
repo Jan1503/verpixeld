@@ -38,7 +38,6 @@ public sealed class PanelBridgeService
     private DateTime _nextLists = DateTime.MinValue;
     private string? _activeFavorite;
     private string? _activeLayout;
-    private float _wallBrightness = 0.5f;
     private CancellationTokenSource? _syncApply;
 
     private sealed class ListState
@@ -78,7 +77,6 @@ public sealed class PanelBridgeService
             BaseAddress = new Uri($"http://127.0.0.1:{port}"),
             Timeout = TimeSpan.FromSeconds(30)
         };
-        if (_canvasManager.Brightness > 0.01f) _wallBrightness = _canvasManager.Brightness;
 
         _board.PlayStateSource = PlayState;
         _board.PanelPackets = Packets;
@@ -133,7 +131,7 @@ public sealed class PanelBridgeService
     private int PanelBrightness(float wall)
     {
         if (wall <= 0.005f)
-            wall = _night.GetConfiguration().Enabled ? (float)_night.GetStatus().targetBrightness : _wallBrightness;
+            wall = _night.GetConfiguration().Enabled ? (float)_night.GetStatus().targetBrightness : _night.OwnBrightness;
         return Math.Clamp((int)Math.Round(wall * 100), 1, 100);
     }
 
@@ -304,26 +302,14 @@ public sealed class PanelBridgeService
             {
                 var b = Math.Clamp(arg, (ushort)0, (ushort)100) / 100f;
                 _canvasManager.Brightness = b;
-                if (b > 0.01f) _wallBrightness = b;
+                if (b > 0.01f) _night.OwnBrightness = b;
                 _log.LogInformation("Wall brightness {Arg}%", arg);
                 break;
             }
             case PanelKey.WallPower:
             {
                 var on = _canvasManager.Brightness > 0.005f;
-                if (on)
-                {
-                    // Off by hand wins over the night schedule until it is switched on again.
-                    _wallBrightness = _canvasManager.Brightness;
-                    _night.WallOff = true;
-                    _canvasManager.Brightness = 0f;
-                }
-                else
-                {
-                    _night.WallOff = false;
-                    var target = _night.GetConfiguration().Enabled ? (float)_night.GetStatus().targetBrightness : _wallBrightness;
-                    _canvasManager.Brightness = Math.Max(0.05f, target);
-                }
+                _night.SwitchWall(!on);   // off by hand wins over the night schedule until it is switched on again
                 _log.LogInformation("Wall {Value}", (on ? "off" : "on"));
                 break;
             }

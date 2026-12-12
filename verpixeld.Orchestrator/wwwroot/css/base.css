@@ -203,19 +203,6 @@ p {
   font-size: var(--font-size-base);
 }
 
-/* Typography utility classes */
-.text-xs { font-size: var(--font-size-xs); }
-.text-sm { font-size: var(--font-size-sm); }
-.text-base { font-size: var(--font-size-base); }
-.text-lg { font-size: var(--font-size-lg); }
-.text-xl { font-size: var(--font-size-xl); }
-
-/* Utility color classes */
-.text-danger { color: var(--color-danger); }
-.text-success { color: var(--color-success); }
-.text-warning { color: var(--color-warning); }
-.text-info { color: var(--color-info); }
-
 /* Apply to text-muted paragraphs */
 p.text-muted {
   text-align: center;

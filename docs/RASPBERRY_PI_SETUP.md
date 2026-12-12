@@ -172,7 +172,7 @@ When a NAS or another host takes over the wall:
 
 1. Install the [receiver](https://github.com/Jan1503/verpixeld-receiver#install) on the Pi and enter the panel settings from the `Matrix` section on its page.
 2. `sudo systemctl disable --now rgbdisplay` and `sudo systemctl enable --now verpixeld-receiver`
-3. On the host: Settings → Walls, add a wall with the address of the Pi.
+3. On the host: open the overview (`/walls`), add a wall with the address of the Pi.
 
 Layouts do not move by themselves. Keep `~/verpixeld`; the way back is the same two commands the other way round. Do not let the Pi and the host drive the same panels at the same time.
 

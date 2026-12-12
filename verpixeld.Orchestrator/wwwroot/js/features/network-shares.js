@@ -3,7 +3,6 @@
    ============================================================================ */
 
 import { api } from '../core/api.js';
-import { loadCanvasStack } from './canvas-stack.js';
 import { fetchMediaStatus } from './media-player.js';
 import { showConfirm } from '../ui/modal.js';
 import { escapeHtml, notifyError, onAction, onReady, wire } from '../utils/helpers.js';
@@ -11,8 +10,6 @@ import { escapeHtml, notifyError, onAction, onReady, wire } from '../utils/helpe
 let networkShares = [];
 let editingShareId = null;
 let networkStreamingSupported = true;
-let smbSupportMessage = null;
-let currentSearchTimeout = null;
 
 /**
  * Fetch all network shares
@@ -22,7 +19,6 @@ async function fetchNetworkShares() {
     const result = await api.get('/api/network/shares');
     networkShares = result.shares;
     networkStreamingSupported = result.networkStreamingSupported !== false;
-    smbSupportMessage = result.smbSupportMessage;
     updateNetworkSharesUI();
   } catch (error) {
     console.error('Failed to fetch network shares:', error);
@@ -306,15 +302,6 @@ function handleNetworkSearchInput(shareId, inputEl) {
 }
 
 /**
- * Clear search filter
- */
-function clearNetworkSearch(shareId) {
-  const searchInput = document.getElementById('network-search-input');
-  if (searchInput) searchInput.value = '';
-  filterNetworkBrowser('');
-}
-
-/**
  * Refresh the current directory (force refresh from network)
  */
 function refreshNetworkDirectory() {
@@ -355,7 +342,6 @@ async function playNetworkVideo(shareId, filePath) {
     
     if (window.showMediaPlayerBar) window.showMediaPlayerBar();
     if (typeof fetchMediaStatus === 'function') await fetchMediaStatus();
-    if (typeof loadCanvasStack === 'function') loadCanvasStack();
     if (typeof window.fetchHistory === 'function') {
       window.fetchHistory();
       setTimeout(() => {

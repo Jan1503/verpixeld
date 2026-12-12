@@ -212,18 +212,7 @@ public sealed class HaWallDevice : IDisposable
 
     private void SetNightMode(bool enabled)
     {
-        var cfg = _night.GetConfiguration();
-        var next = new NightModeConfiguration
-        {
-            Enabled = enabled,
-            StartTime = cfg.StartTime,
-            EndTime = cfg.EndTime,
-            NightBrightness = cfg.NightBrightness,
-            DayBrightness = cfg.DayBrightness,
-            TransitionMinutes = cfg.TransitionMinutes,
-            ActiveDays = [.. cfg.ActiveDays]
-        };
-        _night.UpdateConfiguration(next);
+        _night.SetEnabled(enabled);
         _log.LogInformation("night mode {Value}", (enabled ? "on" : "off"));
     }
 

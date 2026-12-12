@@ -6,7 +6,7 @@ namespace verpixeld.Orchestrator;
 ///     Until there was panels.json every wall had a panel list of its own (PixTone:Panels). The first start without
 ///     that file collects them, the default wall's first: a panel shows the first wall that had it switched on and
 ///     plays the sound of the first wall it did that for. Rooms and door (panel_home.json) come along. The walls'
-///     files are only read.
+///     copies go at the next start (<see cref="WallLeftovers" />).
 /// </summary>
 public static class PanelMigration
 {

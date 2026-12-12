@@ -3,49 +3,6 @@
    Night Mode Controls and Configuration
    ============================================================================ */
 
-.night-mode-controls {
-  margin-top: var(--spacing-lg);
-  padding: var(--spacing-lg);
-  background: linear-gradient(135deg, #1e1b4b 0%, #312e81 100%);
-  border-radius: var(--radius-xl);
-  border: 1px solid rgba(139, 92, 246, 0.3);
-  position: relative;
-  overflow: hidden;
-}
-
-.night-mode-controls::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: linear-gradient(90deg, #8b5cf6 0%, #6366f1 50%, #4f46e5 100%);
-}
-
-[data-theme="dark"] .night-mode-controls {
-  background: linear-gradient(135deg, #0f0d1a 0%, #1a1625 100%);
-  border-color: rgba(139, 92, 246, 0.2);
-}
-
-.night-mode-controls h3 {
-  margin: 0 0 var(--spacing-md) 0;
-  color: #f1f5f9;
-  font-size: var(--font-size-base);
-}
-
-/* Night mode in expanded panel - simpler styling */
-.night-mode-expanded .night-mode-status {
-  background: transparent;
-  padding: 0;
-}
-
-.night-mode-expanded .night-mode-actions {
-  display: flex;
-  gap: var(--spacing-sm);
-  flex-wrap: wrap;
-}
-
 .night-mode-status {
   display: flex;
   align-items: center;
@@ -60,15 +17,6 @@
   flex: 1;
   color: #a0aec0;
   font-size: 0.9rem;
-}
-
-.night-mode-actions {
-  display: flex;
-  gap: var(--spacing-sm);
-}
-
-.night-mode-config-form {
-  max-width: 37.5rem;
 }
 
 .config-section {
@@ -123,20 +71,4 @@
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(7.5rem, 1fr));
   gap: var(--spacing-sm);
-}
-
-/* ============================================================================
-   RESPONSIVE
-   ============================================================================ */
-
-@media (max-width: 480px) {
-  .saved-layouts-controls,
-  .night-mode-actions {
-    flex-direction: column;
-  }
-  
-  .saved-layouts-controls .btn,
-  .night-mode-actions .btn {
-    width: 100%;
-  }
 }

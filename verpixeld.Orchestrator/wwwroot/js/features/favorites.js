@@ -295,15 +295,6 @@ function removeItemLoading(el) {
 }
 
 /**
- * Remove all loading states
- */
-function removeAllLoadingStates() {
-  document.querySelectorAll('.favorite-item.loading, .history-item.loading').forEach(el => {
-    removeItemLoading(el);
-  });
-}
-
-/**
  * Play a favorite - YouTube items use smart loading (current playback continues)
  */
 async function playFavorite(id) {

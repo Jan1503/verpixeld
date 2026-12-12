@@ -18,6 +18,9 @@ public static class WallProcess
     /// <summary>PUT: <see cref="WallPanels" />, every two seconds.</summary>
     public const string PanelsPath = "/internal/panels";
 
+    /// <summary>PUT: a <see cref="WallLight" />, answers a <see cref="WallStatus" />.</summary>
+    public const string LightPath = "/internal/light";
+
     /// <summary>Letters, digits and hyphens: an id is a folder name and part of an address.</summary>
     public static bool IsValidId(string? id) =>
         id is { Length: > 0 and <= 24 } && id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') &&

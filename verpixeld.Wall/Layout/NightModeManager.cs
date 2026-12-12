@@ -24,11 +24,66 @@ public class NightModeManager : INightModeManager
     // The mode last switched to, so the log says DAY/NIGHT once per switch and not on every correction.
     private string? _loggedMode;
     private volatile bool _wallOff;
+    private (bool Night, double Brightness)? _dimmed;   // by Dim, for the rest of this day or night
+    private volatile int _dims;   // a transition that began before ends
+
+    public float OwnBrightness { get; set; } = 0.5f;
 
     public bool WallOff
     {
         get => _wallOff;
         set => _wallOff = value;
+    }
+
+    public void SwitchWall(bool on)
+    {
+        lock (_lock)
+        {
+            var isOn = _canvasManager.Brightness > 0.005f;
+            if (on == isOn) return;
+            if (on)
+            {
+                _wallOff = false;
+                _canvasManager.Brightness = Math.Max(0.05f, _config.Enabled ? (float)Target(DateTime.Now) : OwnBrightness);
+            }
+            else
+            {
+                OwnBrightness = _canvasManager.Brightness;
+                _wallOff = true;   // first: it ends a transition and keeps the schedule out
+                _canvasManager.Brightness = 0f;
+            }
+        }
+    }
+
+    public void Dim(double brightness)
+    {
+        lock (_lock)
+        {
+            brightness = Math.Clamp(brightness, 0.01, 1);
+            _dims++;
+            _dimmed = (_config.IsNightModeActive(DateTime.Now), brightness);
+            OwnBrightness = (float)brightness;
+            if (!HeldOff()) _canvasManager.Brightness = (float)brightness;
+        }
+    }
+
+    public void SetEnabled(bool enabled)
+    {
+        var c = GetConfiguration();
+        if (c.Enabled == enabled) return;
+        UpdateConfiguration(new NightModeConfiguration
+        {
+            Enabled = enabled, StartTime = c.StartTime, EndTime = c.EndTime, NightBrightness = c.NightBrightness,
+            DayBrightness = c.DayBrightness, TransitionMinutes = c.TransitionMinutes, ActiveDays = [.. c.ActiveDays]
+        });
+    }
+
+    /// <summary>What the schedule wants now, unless somebody dimmed the wall since it last changed.</summary>
+    private double Target(DateTime now)
+    {
+        if (_dimmed is { } d && d.Night == _config.IsNightModeActive(now)) return d.Brightness;
+        _dimmed = null;
+        return _config.GetTargetBrightness(now);
     }
 
     /// <summary>
@@ -50,6 +105,7 @@ public class NightModeManager : INightModeManager
 
         _configPath = configDirectory != null ? Path.Combine(configDirectory, "nightmode.json") : AppPaths.NightModeConfig;
         _config = LoadConfiguration();
+        if (_canvasManager.Brightness > 0.01f) OwnBrightness = _canvasManager.Brightness;
 
         if (_config.Enabled)
             _log.LogInformation("Night mode {StartTime}-{EndTime}, day {DayBrightness:F2}, night {NightBrightness:F2}, transition {TransitionMinutes} min, days: {Days}",
@@ -113,6 +169,7 @@ public class NightModeManager : INightModeManager
         lock (_lock)
         {
             _config = newConfig ?? throw new ArgumentNullException(nameof(newConfig));
+            _dimmed = null;
             SaveConfiguration();
 
             // Immediately check and apply new settings
@@ -152,7 +209,7 @@ public class NightModeManager : INightModeManager
             }
 
             var now = DateTime.Now;
-            var targetBrightness = _config.GetTargetBrightness(now);
+            var targetBrightness = Target(now);
             var isNightMode = _config.IsNightModeActive(now);
             var mode = isNightMode ? "NIGHT" : "DAY";
 
@@ -172,7 +229,7 @@ public class NightModeManager : INightModeManager
             var now = DateTime.Now;
             var isActive = _config.IsNightModeActive(now);
             var currentBrightness = _canvasManager.Brightness;
-            var targetBrightness = _config.GetTargetBrightness(now);
+            var targetBrightness = Target(now);
             var mode = isActive ? "night" : "day";
 
             return (isActive, currentBrightness, targetBrightness, mode);
@@ -233,7 +290,7 @@ public class NightModeManager : INightModeManager
             }
 
             var now = DateTime.Now;
-            var targetBrightness = _config.GetTargetBrightness(now);
+            var targetBrightness = Target(now);
             var currentBrightness = _canvasManager.Brightness;
             var isNightMode = _config.IsNightModeActive(now);
             var mode = isNightMode ? "NIGHT" : "DAY";
@@ -276,6 +333,7 @@ public class NightModeManager : INightModeManager
     private async Task TransitionBrightnessAsync(double from, double to, int durationMinutes)
     {
         _isTransitioning = true;
+        var dims = _dims;
 
         try
         {
@@ -287,9 +345,9 @@ public class NightModeManager : INightModeManager
 
             for (var i = 1; i <= steps; i++)
             {
-                if (_wallOff)
+                if (_wallOff || _dims != dims)
                 {
-                    _log.LogInformation("Transition stopped: the wall was switched off");
+                    _log.LogInformation("Transition stopped: the wall was {What}", _wallOff ? "switched off" : "dimmed by hand");
                     break;
                 }
                 var newBrightness = from + stepSize * i;

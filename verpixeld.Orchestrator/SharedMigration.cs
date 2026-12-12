@@ -5,7 +5,7 @@ namespace verpixeld.Orchestrator;
 /// <summary>
 ///     Until there was shared.json every wall had its own copy of these settings. The first start without that
 ///     file collects them: of access data the default wall's count, shares and stations of all walls come
-///     together. The walls' files are only read.
+///     together. The walls' copies go at the next start (<see cref="WallLeftovers" />).
 /// </summary>
 public static class SharedMigration
 {

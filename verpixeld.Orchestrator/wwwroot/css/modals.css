@@ -59,18 +59,6 @@
   flex-direction: column;
 }
 
-.modal-dialog {
-  background: var(--color-bg-primary);
-  border-radius: var(--radius-2xl);
-  max-width: 600px;
-  max-height: 90vh;
-  overflow-y: auto;
-  box-shadow: var(--shadow-xl), 0 0 0 1px var(--color-border);
-  animation: modalSlideUp 0.3s cubic-bezier(0.34, 1.56, 0.64, 1);
-  display: flex;
-  flex-direction: column;
-}
-
 @keyframes modalSlideUp {
   from {
     transform: translateY(20px) scale(0.98);
@@ -163,14 +151,6 @@
 /* ============================================================================
    MESSAGES & NOTIFICATIONS
    ============================================================================ */
-
-.message-container {
-  position: fixed;
-  top: var(--spacing-lg);
-  right: var(--spacing-lg);
-  z-index: 10000;
-  max-width: 25rem;
-}
 
 .message {
   padding: 0.75rem 1.25rem;
@@ -453,8 +433,7 @@
    ============================================================================ */
 
 @media (max-width: 768px) {
-  .modal-content,
-  .modal-dialog {
+  .modal-content {
     max-width: 100%;
     width: 100%;
     max-height: 100vh;

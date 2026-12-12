@@ -368,35 +368,6 @@ export function generateGuid() {
   });
 }
 
-/**
- * Debounce function execution
- */
-function debounce(func, wait) {
-  let timeout;
-  return function executedFunction(...args) {
-    const later = () => {
-      clearTimeout(timeout);
-      func(...args);
-    };
-    clearTimeout(timeout);
-    timeout = setTimeout(later, wait);
-  };
-}
-
-/**
- * Throttle function execution
- */
-function throttle(func, limit) {
-  let inThrottle;
-  return function(...args) {
-    if (!inThrottle) {
-      func.apply(this, args);
-      inThrottle = true;
-      setTimeout(() => inThrottle = false, limit);
-    }
-  };
-}
-
 /** Host overlays (HA toast, voice, camera alert) — Studio may move them; content pickers must not. */
 const SYSTEM_OVERLAY_CANVASES = new Set(['HaToast', 'VoiceFeedback', 'CameraAlert', 'AiImageOverlay']);
 
@@ -419,4 +390,3 @@ export function mediaPlaybackCanvasName(state) {
   if (!t || t === 'MediaPlayer') return 'MediaPlayer';
   return t;
 }
-

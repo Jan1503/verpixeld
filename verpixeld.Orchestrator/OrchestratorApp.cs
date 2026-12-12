@@ -20,8 +20,10 @@ public static class OrchestratorApp
             line => Console.WriteLine($"[WALLS] {line}"));
 
         var walls = new WallStore(paths);
+        var taken = WallLeftovers.Taken(paths);
         var shared = SharedMigration.Run(paths, walls, line => Console.WriteLine($"[SHARED] {line}"));
         var panels = PanelMigration.Run(paths, walls, line => Console.WriteLine($"[PANELS] {line}"));
+        if (taken) WallLeftovers.Remove(paths, walls, line => Console.WriteLine($"[WALLS] {line}"));   // both could be read
 
         var saved = Path.Combine(paths.Config, "appsettings.json");
         var builder = HostSetup.CreateBuilder("verpixeld");

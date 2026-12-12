@@ -3,7 +3,6 @@
    ============================================================================ */
 
 import { api } from '../core/api.js';
-import { loadCanvasStack } from './canvas-stack.js';
 import { radioPageShown } from './radio.js';
 import { showConfirm, showMessage } from '../ui/modal.js';
 import { updateMediaPlayerBar } from '../ui/tabs.js';
@@ -123,7 +122,6 @@ async function playMediaVideo(filename, loop = true) {
       window.toast.success('Media', `Playing: ${filename}`);
       startMediaStatusPolling();
       await fetchMediaStatus();
-      if (typeof loadCanvasStack === 'function') loadCanvasStack();
       // Refresh favorites history
       if (typeof window.fetchHistory === 'function') window.fetchHistory();
     } else {
@@ -147,10 +145,6 @@ async function stopMediaPlayback() {
     if (result.success) {
       window.toast.info('Media', 'Playback stopped');
       // DON'T stop polling - we need it to detect media started from any source
-      // Refresh canvas stack to remove media player indicator
-      if (typeof loadCanvasStack === 'function') {
-        loadCanvasStack();
-      }
     }
     
     await fetchMediaStatus();
@@ -304,49 +298,6 @@ async function toggleRepeatMode() {
       mediaState.repeatMode = result.repeatMode;
       window.toast.info('Media', result.message);
       updateMediaUI();
-    }
-  } catch (error) {
-    notifyError('Playback', error);
-  }
-}
-
-/**
- * Seek to a position in the video (triggered by clicking progress bar)
- */
-async function seekMediaVideo(event) {
-  if (!mediaState.isRunning || mediaState.videoDuration <= 0) return;
-  
-  // Check if seeking is supported
-  if (!mediaState.seekingSupported) {
-    const protocol = mediaState.networkProtocol?.toUpperCase() || 'network';
-    window.toast.warning('Media', `Seeking not supported for ${protocol} streams. Use FTP or mount the share locally.`);
-    return;
-  }
-  
-  const progressBar = document.getElementById('media-progress-bar');
-  if (!progressBar) return;
-  
-  // Calculate click position as percentage
-  const rect = progressBar.getBoundingClientRect();
-  const clickX = event.clientX - rect.left;
-  const percent = (clickX / rect.width) * 100;
-  
-  try {
-    window.toast.info('Media', `Seeking to ${Math.round(percent)}%...`);
-    
-    const result = await api.post(`/api/media/seek?percent=${percent}`);
-    
-    if (result.success) {
-      // Update position immediately for responsive feel
-      mediaState.videoPosition = result.position || (mediaState.videoDuration * percent / 100);
-      updateMediaUI();
-    } else {
-      // Show appropriate message
-      if (result.isNetworkVideo) {
-        window.toast.warning('Media', result.message);
-      } else {
-        window.toast.error('Media', result.message || 'Seek failed');
-      }
     }
   } catch (error) {
     notifyError('Playback', error);
@@ -983,15 +934,6 @@ function stopMediaStatusPolling() {
   }
 }
 
-/**
- * Format duration
- */
-function formatDuration(seconds) {
-  const mins = Math.floor(seconds / 60);
-  const secs = Math.floor(seconds % 60);
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
-}
-
 // Expose globally
 window.mediaState = mediaState;
 
@@ -1060,32 +1002,6 @@ async function setMediaTargetCanvas(canvasName) {
   }
 }
 
-async function loadMediaAudioTracks(filename) {
-  const select = document.getElementById('media-audio-track');
-  if (!select || !filename) return;
-  try {
-    const result = await api.get('/api/media/audio-tracks/' + mediaApiPath(filename));
-    const tracks = result.tracks || [];
-    select.innerHTML = '';
-    if (tracks.length === 0) {
-      const opt = document.createElement('option');
-      opt.value = '0';
-      opt.textContent = '1';
-      select.appendChild(opt);
-      return;
-    }
-    tracks.forEach(t => {
-      const opt = document.createElement('option');
-      opt.value = String(t.index);
-      opt.textContent = t.label || String(t.index + 1);
-      if (t.index === result.selected) opt.selected = true;
-      select.appendChild(opt);
-    });
-  } catch (error) {
-    console.error('Failed to load audio tracks:', error);
-  }
-}
-
 // Reloads the track list whenever another video starts, however it was started.
 let mediaTracksKey = null;
 async function loadCurrentAudioTracks() {
@@ -1117,28 +1033,6 @@ async function setMediaAudioTrack(index) {
   } catch (error) {
     console.error('Failed to set audio track:', error);
     window.toast.error('Media', 'Could not switch audio track');
-  }
-}
-
-/**
- * Switch between Videos and Audio sub-tabs in Local Media section
- */
-function switchMediaSubTab(tab) {
-  // Update tab buttons
-  document.querySelectorAll('.media-sub-tab').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.mediaTab === tab);
-  });
-  
-  // Update panels
-  document.querySelectorAll('.media-sub-panel').forEach(panel => {
-    panel.style.display = 'none';
-    panel.classList.remove('active');
-  });
-  
-  const targetPanel = document.getElementById(`media-sub-${tab}`);
-  if (targetPanel) {
-    targetPanel.style.display = 'block';
-    targetPanel.classList.add('active');
   }
 }
 
@@ -1468,18 +1362,6 @@ function showYouTubeInfo(video) {
   
   if (thumbnailEl && video.thumbnail) {
     thumbnailEl.innerHTML = `<img src="${video.thumbnail}" alt="Thumbnail">`;
-  }
-}
-
-/**
- * Get YouTube video info without playing
- */
-async function getYouTubeInfo(url) {
-  try {
-    return await api.post('/api/youtube/info', { url });
-  } catch (error) {
-    console.error('Failed to get YouTube info:', error);
-    return { success: false, message: error.message };
   }
 }
 

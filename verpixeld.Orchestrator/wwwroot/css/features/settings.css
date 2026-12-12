@@ -8,11 +8,6 @@
   gap: var(--spacing-lg);
 }
 
-.settings-grid.single-column {
-  grid-template-columns: 1fr;
-  max-width: none;
-}
-
 .settings-group {
   background: var(--color-bg-secondary);
   border-radius: var(--radius-md);
@@ -475,14 +470,6 @@
   text-transform: uppercase;
   letter-spacing: 0.04em;
   color: var(--color-text-muted);
-}
-
-.seam-link {
-  font-size: 0.8rem;
-  color: var(--color-text-primary);
-  display: flex;
-  align-items: center;
-  gap: 0.35rem;
 }
 
 .seam-curve-plot {

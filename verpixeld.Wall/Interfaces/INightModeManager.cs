@@ -42,4 +42,22 @@ public interface INightModeManager : IDisposable
     ///     until the wall is switched on again (or something else sets a brightness).
     /// </summary>
     bool WallOff { get; set; }
+
+    /// <summary>
+    ///     Switches the wall off, or on again at the brightness of the schedule or, without one, the last
+    ///     <see cref="OwnBrightness" />.
+    /// </summary>
+    void SwitchWall(bool on);
+
+    /// <summary>The brightness last set by hand, for when the wall is switched on again.</summary>
+    float OwnBrightness { get; set; }
+
+    /// <summary>
+    ///     Sets the brightness and keeps it until the schedule next changes between day and night. A wall that is
+    ///     switched off stays dark and comes back with it.
+    /// </summary>
+    void Dim(double brightness);
+
+    /// <summary>Switches the schedule on or off and keeps its times and levels.</summary>
+    void SetEnabled(bool enabled);
 }

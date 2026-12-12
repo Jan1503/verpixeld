@@ -227,10 +227,6 @@ export async function loadVoiceConfig() {
       const el = document.getElementById(id);
       if (el && val != null) el.value = val;
     };
-    const setChecked = (id, val) => {
-      const el = document.getElementById(id);
-      if (el) el.checked = !!val;
-    };
 
     const speechKeyEl = document.getElementById('voice-speech-key');
     if (speechKeyEl) {
@@ -493,10 +489,6 @@ function updateLocalCamButtons(streaming) {
 // ═══════════════════════════════════════════════════════════════
 // Voice Image Settings (shown in AI Art tab)
 // ═══════════════════════════════════════════════════════════════
-
-async function saveVoiceImageSettings() {
-  return saveVoiceConfig();
-}
 
 // ═══════════════════════════════════════════════════════════════
 // ═══════════════════════════════════════════════════════════════

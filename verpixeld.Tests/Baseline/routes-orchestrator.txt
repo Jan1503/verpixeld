@@ -58,6 +58,7 @@ POST /api/settings/certificate/regenerate
 POST /api/settings/certificate/upload
 POST /api/system/reboot
 POST /api/walls
+POST /api/walls/light
 POST /api/walls/{id}/restart
 POST /wall/{wall}/api/ai/configure
 POST /wall/{wall}/api/audio/output

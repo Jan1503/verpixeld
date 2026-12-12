@@ -111,6 +111,27 @@ public sealed class OrchestratorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task All_walls_are_switched_and_dimmed_at_once()
+    {
+        await AllRun(2);
+        async Task<string[]> Light(object change)
+        {
+            (await _http.PostAsJsonAsync("/api/walls/light", change)).EnsureSuccessStatusCode();
+            return [.. (await Walls()).Select(w => $"{w["light"]!["on"]} {w["light"]!["brightness"]} {w["light"]!["nightMode"]}")];
+        }
+
+        Assert.Equal(["true 40 false", "true 40 false"], await Light(new { brightness = 40 }));
+        Assert.Equal(["false 40 false", "false 40 false"], await Light(new { on = false }));
+        Assert.Equal(0, (int)(await Get("/wall/hallway/api/brightness/global"))["data"]!["percentage"]!);
+        Assert.Equal(["true 40 false", "true 40 false"], await Light(new { on = true }));
+        Assert.All(await Light(new { nightMode = true }), l => Assert.EndsWith("true", l));
+        Assert.True((bool)(await Get("/wall/living-room/api/nightmode/config"))["data"]!["enabled"]!);
+
+        Assert.False((bool)(await (await _http.PostAsJsonAsync("/api/walls/light", new { brightness = 0 })).Content.ReadFromJsonAsync<JsonNode>())!["success"]!);
+        Assert.False((bool)(await (await _http.PostAsJsonAsync("/api/walls/light", new { })).Content.ReadFromJsonAsync<JsonNode>())!["success"]!);
+    }
+
+    [Fact]
     public async Task Walls_come_go_and_come_back()
     {
         await AllRun(2);

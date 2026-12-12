@@ -215,20 +215,6 @@ async function saveNightModeConfig() {
   }
 }
 
-/**
- * Force test night mode settings
- */
-async function testNightModeNow() {
-  try {
-    const result = await window.api.post('/api/nightmode/force-update');
-    showMessage(`Test applied! Mode: ${result.data.mode}, Brightness: ${Math.round(result.data.brightness * 100)}%`, 'success');
-    await refreshNightModeStatus();
-  } catch (error) {
-    console.error('Error testing night mode:', error);
-    showMessage(error.message || 'Failed to test night mode', 'error');
-  }
-}
-
 // Controls of #tab-schedule in index.html: wired here instead of inline handlers.
 onReady(() => wire(document.getElementById('tab-schedule'), {
   click: {

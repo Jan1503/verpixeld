@@ -62,17 +62,6 @@ function connectAudioSSE() {
 }
 
 /**
- * Disconnect from audio SSE
- */
-function disconnectAudioSSE() {
-  if (audioEventSource) {
-    audioEventSource.close();
-    audioEventSource = null;
-    console.log('[AUDIO-SSE] Disconnected');
-  }
-}
-
-/**
  * Refresh audio status silently (no loading indicator, no console spam)
  * Used by SSE to update UI without disruption
  */
@@ -966,23 +955,6 @@ async function powerOnBluetooth() {
   } catch (error) {
     console.error('Failed to power on Bluetooth:', error);
     window.toast.error('Bluetooth', 'Failed to power on Bluetooth');
-  }
-}
-
-/**
- * Power off Bluetooth adapter
- */
-async function powerOffBluetooth() {
-  try {
-    window.toast.info('Bluetooth', 'Powering off Bluetooth...');
-    
-    const result = await api.post('/api/audio/bluetooth/power?on=false');
-    
-    window.toast.success('Bluetooth', 'Bluetooth powered off');
-    await refreshAudioStatus();
-  } catch (error) {
-    console.error('Failed to power off Bluetooth:', error);
-    window.toast.error('Bluetooth', 'Failed to power off Bluetooth');
   }
 }
 

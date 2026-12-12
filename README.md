@@ -1,29 +1,7 @@
 <p align="center">
-  <img src="docs/webgui.jpg" alt="verpixeld Studio on a 256×128 wall: player bar with a playing video, the media layer beside a clock and a lava lamp over a plasma background" width="800">
+  <img src="docs/walls.jpg" alt="verpixeld's overview: four walls with live pictures (an aquarium with a diver's clock, the night sky, three analog clocks, a kart race), above them on/off, brightness and night mode for all walls" width="900">
 </p>
 
----
-<details>
-<summary>2026-02-15: Major overhaul of web-gui to optimize UX</summary>
-<div align="center">
-<img width="1120" height="1123" alt="image" src="https://github.com/user-attachments/assets/79e0cd3b-3f1b-43f3-a422-12bddc4eaf9f" />
-</div>
-</details>
-
----
-<details>
-<summary>2026-01-30: Sneak peek of the web-gui...</summary>
-<div align="center">
-<img width="1108" height="1384" alt="image" src="https://github.com/user-attachments/assets/7852da20-f50e-4389-89b5-fb5def7930e2" />
-</div>
-</details>
-
----
-<div align="center">
-<img width="942" height="338" alt="image" src="https://github.com/user-attachments/assets/54668fcd-eccb-4e52-96cb-eed5bc0098d1" />
-</div>
-
----
 <div align="center">
 
 # 🎨 verpixeld
@@ -117,6 +95,7 @@ flowchart LR
 | **Camera at the wall** | A USB camera on the Pi can be a canvas in the Studio. It is off until you switch it on at the receiver, runs only while it is used, and only the host that drives the wall gets the picture |
 | **Games at the wall** | Gamepads at the Pi, by cable or paired over Bluetooth on the receiver's page, play the game on the wall. A second controller is player 2 in games that have one |
 | **HDMI at the wall** | The receiver can show the picture on a TV, sharp and scaled by the display hardware, or 1:1 for the sending card of a large LED wall, with or without HUB75 panels |
+| **All walls at once** | The overview switches all walls off and on, sets their brightness and their night mode |
 | **All walls are equal** | Each one is its own process, started and watched by the orchestrator, which drives no wall itself. If one ends, it is started again while the others keep running |
 
 **Add a wall:** install the receiver on the Pi (or connect a panel), open the overview (the 🧱 at the top of a wall's page, or `/walls`), enter a name and the address. Size, format and sound card are recognised.
@@ -163,13 +142,22 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-12 — All walls at once
+
+- **Off, brightness and night mode for all walls.** The overview (`/walls`) has one bar for the whole house, and every card shows whether its wall is off, how bright it is and whether its night mode runs (🌙). A wall that is off stays off when its schedule changes, and comes back with the brightness that is right by then. A brightness set by hand holds until the next change between day and night. Times and levels stay each wall's own.
+- For programs: `POST /api/walls/light` with any of `{"on": false, "brightness": 40, "nightMode": true}`. The answer names the walls that could not be reached.
+- **Old copies go.** Once `Config/shared.json` and `Config/panels.json` exist, the next start removes what the walls still have of it in `Data/Walls/<id>/`: access data of Home Assistant and the AI services, network shares with their key, the panel list, rooms and door, and the list of radio stations. The files of the version before the split (directly in `Config/` and `Data/`) stay.
+- **Analog Clock in 14 styles** (CanvasManagement): station clock, diver, chronograph, neon, skeleton, radar, planets and more, readable from 32 pixels up.
+- **Cover pictures of 4K films** need a sixth of the memory they did, and each is made once, however many panels ask for it.
+- The web page lost about 3,300 lines nobody used any more, among them the old layouts page the Studio replaced.
+
 ### 2026-12-12 — A panel can change its wall
 
 - **Panels belong to the house, not to a wall.** With several walls, Settings → Panels has two choices per panel: "Shows" is the wall it displays and controls, "Sound" the wall whose sound it plays. One does not need the other, so the music goes on where it was while a panel looks after another wall. No new firmware is needed. With a single wall nothing changes.
 - If the wall a panel shows is down for more than 15 seconds, the default wall stands in until it is back.
 - **Doorbell and smoke alarm reach every panel with a full screen**, whichever wall it shows and even if no wall runs. Rooms, favorites and door settings are the same on all panels.
 - A change of the sound panels takes effect while something plays, no longer with the next track.
-- The first start collects the panel lists of all walls in `Config/panels.json` and the door settings in `Config/panel_home.json`. The old files are only read.
+- The first start collects the panel lists of all walls in `Config/panels.json` and the door settings in `Config/panel_home.json`.
 - **Choose the wall at the panel itself.** Regie and the Linux panel app show the wall's name at the top. A tap opens live pictures of all walls to pick another one (needs their current version).
 - For programs: `GET /api/panels`, `POST /api/panels/{name or address}/wall?id=`, `POST /api/panels/{name or address}/sound?id=` (no id: silent). The older `/api/audio/pixtone/panels` still answers.
 
@@ -419,7 +407,7 @@ Per-canvas control: studio inspector / canvas JSON `panelColorBits`. The type li
 
 Extensions are dynamically loaded plugins that provide content for canvases:
 
-- Clock displays (analog, digital, world time)
+- Clock displays (analog in 14 styles, digital, flip, word, Tetris, world time)
 - Weather information
 - RSS/News feeds
 - Image slideshows
@@ -477,6 +465,8 @@ Automated layout switching based on time with daily/weekly schedules, priorities
 ### 🌙 Night Mode
 
 Automatic brightness management with configurable time ranges (default 22:00–07:00), day/night brightness, and a gradual transition. The Home Assistant switch only **enables the schedule**; `binary_sensor.verpixeld_night_active` is `on` while that window is actually in effect. Outside the window the panel stays at day brightness (often 100%).
+
+A brightness set for all walls on the overview holds until the next change between day and night; a wall that is off stays off through it.
 
 ### 📷 Camera Streaming
 
@@ -607,10 +597,6 @@ Search and play music from YouTube Music or internet radio — by voice or throu
 - **Voice-Triggered** — Say "Hey Pixel, spiele Bohemian Rhapsody von Queen" to search and play instantly
 - **Genre Radio** — Say "Hey Pixel, spiele Trance Musik" to start endless genre playback with shuffled tracks and automatic queue refill
 - **Internet Radio** — Search and play live internet radio stations by genre using the Radio Browser API (free, no API key required)
-<p align="center">
-  <img src="docs/radio.jpg" alt="Radio page: saved stations, Radio Browser search, alarm clock and songs" width="620">
-</p>
-
 - **Radio page** (Media → 📻 Radio) — Saved stations with logos (play, reorder, rename, remove), search by name, genre and country sorted by plays, votes, trend or bitrate, genre chips, stations by stream address, recently played, song titles read from the stream (ICY), earlier songs, previous / next station, import and export as JSON
 - **Sleep timer** — 15 minutes to 2 hours; the audio board fades out over the last 20 seconds (`/api/sleep`)
 - **Radio alarm clock** — Alarms with weekdays, station, target volume and fade-in on the Radio page (`/api/alarms`); the first alarm is also on the audio board's panel
@@ -922,8 +908,9 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` / `POST` | `/api/walls` | All walls with state, size and memory / add one `{name, host}` |
+| `GET` / `POST` | `/api/walls` | All walls with state, size, memory and light (on, brightness, night mode) / add one `{name, host}` |
 | `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` / remove |
+| `POST` | `/api/walls/light` | Switch or dim all walls: `{on, brightness, nightMode}`, each optional (brightness 1–100) |
 | `POST` | `/api/walls/{id}/restart` | Restart one wall |
 | `PUT` | `/api/walls/{id}/default` | Make it the default wall, which answers addresses that name none |
 | any | `/wall/{id}/api/…` | The endpoints below for this wall; without `/wall/{id}` the default wall answers |

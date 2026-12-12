@@ -3,12 +3,10 @@
    ============================================================================ */
 
 import { fetchBrightnessLevels } from '../features/brightness.js';
-import { loadCanvasStack } from '../features/canvas-stack.js';
 import { initDrawMode } from '../features/draw-mode.js';
 import { clearAllFilters, displayFilters, fetchAvailableFilters, showFilterPicker } from '../features/filter-management.js';
-import { applyLayout, refreshLayoutInfo } from '../features/layout-management.js';
+import { refreshLayoutInfo } from '../features/layout-management.js';
 import { refreshNightModeStatus } from '../features/night-mode.js';
-import { fetchSavedLayouts, showSaveLayoutDialog } from '../features/saved-layouts.js';
 import { fetchSchedules } from '../features/scheduler.js';
 import { confirmRestartRender, confirmWallRestart, updateConnectionStatus } from '../features/system-control.js';
 import { initVisualizer } from '../features/visualizer.js';
@@ -93,10 +91,8 @@ function initializeApplication() {
   fetchAvailableFilters();
   fetchFilters();
   refreshLayoutInfo();
-  fetchSavedLayouts();
   fetchBrightnessLevels();
   refreshNightModeStatus();
-  loadCanvasStack();
   fetchSchedules();
   initTheme();
   
@@ -113,10 +109,7 @@ function initializeApplication() {
     const btn = document.getElementById(id);
     btn?.addEventListener('click', event => { if (!isBusy(btn, event)) trackAction(btn, fn()); });
   };
-  onClick('apply-layout-btn', () => applyLayout());
   onClick('refresh-layout-btn', () => refreshLayoutInfo());
-  onClick('save-current-layout-btn', () => showSaveLayoutDialog());
-  onClick('refresh-saved-layouts-btn', () => fetchSavedLayouts());
   onClick('add-filter-btn', () => showFilterPicker());
   onClick('clear-all-filters-btn', () => clearAllFilters());
   onClick('reboot-btn', () => confirmWallRestart());
@@ -150,7 +143,6 @@ setInterval(() => {
   fetchFilters();
   refreshLayoutInfo();
   refreshNightModeStatus();
-  loadCanvasStack();
 }, 5000);
 
 // Initialize enhanced UI features when DOM is ready

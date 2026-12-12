@@ -145,6 +145,30 @@ public sealed class WallProcesses : IPanelWalls, IDisposable
         await Task.WhenAll(all.Where(r => r.State is "running" or "silent").Select(ShareAsync)).ConfigureAwait(false);
     }
 
+    /// <summary>Switches or dims every wall that runs. The ids of those that did not answer.</summary>
+    public async Task<IReadOnlyList<string>> LightAsync(WallLight light)
+    {
+        List<Runner> all;
+        lock (_gate) all = [.. _runners.Values];
+        var done = await Task.WhenAll(all.Select(async r =>
+        {
+            try
+            {
+                using var request = Internal(r, HttpMethod.Put, WallProcess.LightPath);
+                request.Content = JsonContent.Create(light);
+                using var answer = await _http.SendAsync(request, r.Stop.Token).ConfigureAwait(false);
+                answer.EnsureSuccessStatusCode();
+                r.Status = await answer.Content.ReadFromJsonAsync<WallStatus>(r.Stop.Token).ConfigureAwait(false);
+                return true;
+            }
+            catch (Exception e) when (e is HttpRequestException or OperationCanceledException or JsonException or UriFormatException)
+            {
+                return false;
+            }
+        })).ConfigureAwait(false);
+        return [.. all.Where((_, i) => !done[i]).Select(r => r.Wall.Id)];
+    }
+
     /// <summary>
     ///     The default wall is reached without its name, as before there were several; so panels that know only
     ///     that form keep working.

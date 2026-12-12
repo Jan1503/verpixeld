@@ -4,7 +4,6 @@
 
 import { fetchFilters, fetchStatus } from '../core/init.js';
 import { refreshLayoutInfo } from './layout-management.js';
-import { fetchSavedLayouts } from './saved-layouts.js';
 import { showConfirm } from '../ui/modal.js';
 import { setButtonLoading } from '../utils/helpers.js';
 
@@ -105,7 +104,6 @@ function startReconnectionCheck() {
       // Refresh all data
       fetchStatus();
       refreshLayoutInfo();
-      fetchSavedLayouts();
       fetchFilters();
     } catch (e) {
       if (attempts >= maxAttempts) {
@@ -118,4 +116,3 @@ function startReconnectionCheck() {
     }
   }, 2000);
 }
-

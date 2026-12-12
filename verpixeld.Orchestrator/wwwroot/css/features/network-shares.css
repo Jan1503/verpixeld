@@ -115,16 +115,6 @@
   border: 1px solid var(--border-color);
 }
 
-.network-share-name .badge-warning {
-  background: rgba(255, 193, 7, 0.2);
-  color: #b7791f;
-  border: 1px solid rgba(255, 193, 7, 0.4);
-}
-
-.network-share-card.smb-pipe {
-  border-color: rgba(255, 193, 7, 0.3);
-}
-
 .network-share-url {
   font-family: var(--font-mono);
   font-size: 0.8rem;

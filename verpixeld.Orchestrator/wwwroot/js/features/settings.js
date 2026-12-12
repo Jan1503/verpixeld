@@ -30,19 +30,6 @@ function outputBlocked(mode) {
   return (outputState.unavailable || []).includes(mode);
 }
 
-async function initSettings() {
-  await loadCurrentSettings();
-  await loadImageCorrection();
-  await loadNetworkConfig();
-  await loadSeam();
-  setupMatrixCalculation();
-  document.getElementById('seam-advanced')?.addEventListener('toggle', () => {
-    if (document.getElementById('seam-advanced')?.open && typeof drawSeamCurve === 'function') {
-      drawSeamCurve();
-    }
-  });
-}
-
 async function loadCurrentSettings() {
   try {
     const result = await api.get('/api/settings');
@@ -311,13 +298,6 @@ async function switchOutput(mode) {
     window.toast?.error('Output', error.message || 'Failed to switch output');
     await loadCurrentSettings();
   }
-}
-
-function setupMatrixCalculation() {
-  ['matrix-rows', 'matrix-cols', 'matrix-chain', 'matrix-parallel'].forEach(id => {
-    const el = document.getElementById(id);
-    if (el) el.addEventListener('input', updateCalculatedResolution);
-  });
 }
 
 function updateCalculatedResolution() {

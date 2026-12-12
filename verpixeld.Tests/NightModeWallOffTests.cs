@@ -49,6 +49,44 @@ public class NightModeWallOffTests
     }
 
     [Fact]
+    public void A_dimmed_wall_stays_so_until_day_and_night_change()
+    {
+        var canvases = new CanvasManager(64, 32);
+        using var night = Create(canvases, Directory.CreateTempSubdirectory().FullName);
+        Assert.Equal(0.3f, canvases.Brightness, 2);
+
+        night.Dim(0.6);
+        night.ForceUpdate();
+        Assert.Equal(0.6f, canvases.Brightness, 2);
+
+        night.SwitchWall(false);
+        night.Dim(0.4);                              // stays dark, and comes back with it
+        night.ForceUpdate();
+        Assert.Equal(0f, canvases.Brightness);
+        night.SwitchWall(true);
+        Assert.Equal(0.4f, canvases.Brightness, 2);
+
+        var day = night.GetConfiguration();
+        day.StartTime = day.EndTime;                 // night is over
+        night.ForceUpdate();
+        Assert.Equal(0.3f, canvases.Brightness, 2);
+    }
+
+    [Fact]
+    public void Without_a_schedule_a_wall_comes_back_as_it_was()
+    {
+        var canvases = new CanvasManager(64, 32);
+        using var night = Create(canvases, Directory.CreateTempSubdirectory().FullName);
+        night.SetEnabled(false);
+        Assert.Equal("00:00", night.GetConfiguration().StartTime);
+        canvases.Brightness = 0.7f;
+        night.SwitchWall(false);
+        night.SwitchWall(false);
+        night.SwitchWall(true);
+        Assert.Equal(0.7f, canvases.Brightness, 2);
+    }
+
+    [Fact]
     public void Repeats_differ_only_in_numbers_share_one_key() =>
         Assert.Equal(LogService.RepeatKey("[CAM] down for 12s"), LogService.RepeatKey("[CAM] down for 345s"));
 }

@@ -43,36 +43,3 @@ function updateThemeIcon(theme) {
     darkIcon.style.display = 'none';
   }
 }
-
-/**
- * Toggle theme
- */
-function toggleTheme() {
-  const current = document.documentElement.getAttribute('data-theme');
-  const next = current === 'dark' ? 'light' : 'dark';
-  
-  document.documentElement.setAttribute('data-theme', next);
-  document.documentElement.style.colorScheme = next;
-  localStorage.setItem('theme', next);
-  updateThemeIcon(next);
-  
-  return next;
-}
-
-/**
- * Set specific theme
- */
-function setTheme(theme) {
-  document.documentElement.setAttribute('data-theme', theme);
-  document.documentElement.style.colorScheme = theme;
-  localStorage.setItem('theme', theme);
-  updateThemeIcon(theme);
-}
-
-/**
- * Get current theme
- */
-function getTheme() {
-  return document.documentElement.getAttribute('data-theme') || 'light';
-}
-

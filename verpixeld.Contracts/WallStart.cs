@@ -25,8 +25,15 @@ public sealed record WallShared(string? Address, SharedSettings Settings);
 /// <summary>What a wall says about itself.</summary>
 /// <param name="Output">network, hdmi, spi, gpio or simulation.</param>
 /// <param name="Hosts">Addresses of the LED panels it sends to.</param>
+/// <param name="Light">How bright it is.</param>
 public sealed record WallStatus(int Width, int Height, double Fps, string Output, IReadOnlyList<string> Hosts,
-    IReadOnlyList<PanelReport> Panels);
+    IReadOnlyList<PanelReport> Panels, WallLight Light);
+
+/// <summary>How bright a wall is, or as a request what to change: null leaves it as it is.</summary>
+/// <param name="On">Off keeps the brightness for when it is switched on again.</param>
+/// <param name="Brightness">In percent, 1 to 100.</param>
+/// <param name="NightMode">Whether its own schedule for day and night runs.</param>
+public sealed record WallLight(bool? On, int? Brightness, bool? NightMode);
 
 /// <summary>
 ///     Names of a wall's devices in Home Assistant. They are stored with the wall and never change, because

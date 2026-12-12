@@ -1,5 +1,6 @@
 /* ============================================================================
-   ENTRY POINT of the overview page (/walls): all walls with their picture, adding and removing them,
+   ENTRY POINT of the overview page (/walls): all walls with their picture, switching and dimming all of them,
+   adding and removing them,
    and what belongs to no wall: certificate, log, restart of the machine.
    ============================================================================ */
 import './constants.js';
@@ -17,9 +18,13 @@ const STATES = {
 const REFRESH_MS = 2000;
 const pageOf = id => `/wall/${encodeURIComponent(id)}/`;
 let inContainer = true;
+let dimming = null;        // timer while the brightness of all walls is being moved
+let lightAsked = 0;        // a list asked for before the last change is too old for the controls
 
 async function refresh() {
+  const asked = lightAsked;
   const { data } = await api.get('/api/walls');
+  if (asked === lightAsked) showLight(data.walls);
   inContainer = data.inContainer;
   document.getElementById('restart-btn').title = inContainer ? 'Restart verpixeld' : 'Reboot this machine';
   const box = document.getElementById('wall-cards');
@@ -32,6 +37,48 @@ async function refresh() {
   }
   for (const gone of cards.values()) gone.remove();
   if (!data.walls.length) box.innerHTML = '<p class="wall-none settings-hint">There is no wall yet. Add the first one below.</p>';
+}
+
+/** The controls for all walls at once; with a single wall its own page has them. */
+function showLight(walls) {
+  const lights = walls.map(wall => wall.light).filter(Boolean);
+  document.getElementById('all-walls').hidden = lights.length < 2;
+  if (lights.length < 2 || dimming) return;
+  const same = pick => lights.every(light => pick(light) === pick(lights[0]));
+  const power = same(light => light.on) ? lights[0].on : null;
+  for (const [action, on] of [['light-on', true], ['light-off', false]]) {
+    const button = document.querySelector(`[data-action="${action}"]`);
+    button.classList.toggle('btn-primary', power === on);
+    button.classList.toggle('btn-secondary', power !== on);
+    button.setAttribute('aria-pressed', power === on);
+  }
+  const level = Math.round(lights.reduce((sum, light) => sum + light.brightness, 0) / lights.length);
+  document.getElementById('all-brightness').value = level;
+  document.getElementById('all-brightness-value').textContent = same(light => light.brightness) ? `${level} %` : 'varies';
+  const night = document.getElementById('all-night');
+  night.indeterminate = !same(light => light.nightMode);
+  night.checked = !night.indeterminate && lights[0].nightMode;
+  document.getElementById('all-night-label').textContent = night.indeterminate ? 'Night mode (varies)' : 'Night mode';
+}
+
+async function setLight(change) {
+  lightAsked++;
+  try {
+    const { data } = await api.post('/api/walls/light', change);
+    if (data.silent.length) window.toast?.warning('Walls', `No answer from ${data.silent.join(', ')}.`);
+  } finally {
+    lightAsked++;
+  }
+  await refresh();
+}
+
+function dim(input) {
+  document.getElementById('all-brightness-value').textContent = `${input.value} %`;
+  clearTimeout(dimming);
+  dimming = setTimeout(() => {
+    dimming = null;
+    setLight({ brightness: Number(input.value) }).catch(e => window.toast?.error('Brightness', e.message));
+  }, 150);
 }
 
 /** Built once per wall, so the picture does not flicker when the numbers change. */
@@ -69,6 +116,7 @@ function update(card, wall) {
   card.querySelector('.wall-meta').textContent = [
     STATES[wall.state] ?? wall.state,
     wall.width ? `${wall.width} × ${wall.height}` : '',
+    wall.light ? (wall.light.on ? `${wall.light.brightness} %` : 'off') + (wall.light.nightMode ? ' 🌙' : '') : '',
     wall.fps ? `${Math.round(wall.fps)} fps` : '',
     wall.output === 'network' ? wall.hosts.join(', ') || 'no panel yet' : wall.output,
     wall.memoryMb ? `${wall.memoryMb} MB` : ''
@@ -110,6 +158,11 @@ async function restartAll() {
 onReady(() => {
   initTheme();
   wire(document.getElementById('overview'), { submit: { 'add-wall': add } });
+  wire(document.getElementById('all-walls'), {
+    click: { 'light-on': () => setLight({ on: true }), 'light-off': () => setLight({ on: false }) },
+    input: { brightness: dim },
+    change: { night: el => setLight({ nightMode: el.checked }).catch(e => window.toast?.error('Night mode', e.message)) }
+  });
   document.getElementById('restart-btn').addEventListener('click', () => restartAll().catch(e => window.toast?.error('Restart', e.message)));
   onAction(document.getElementById('wall-cards'), {
     rename: async ({ id, name }) => {

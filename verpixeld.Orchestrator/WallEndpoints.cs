@@ -27,6 +27,7 @@ public static class WallEndpoints
                 {
                     id = w.Id, name = w.Name, @default = w.Id == store.Default?.Id, state, memoryMb = memory, restarts,
                     width = status?.Width, height = status?.Height, fps = status?.Fps, output = status?.Output,
+                    light = status?.Light,
                     hosts = status?.Hosts ?? []
                 };
             })
@@ -49,6 +50,15 @@ public static class WallEndpoints
             processes.Start(wall);
             log.LogInformation("added '{Name}' ({Id})", wall.Name, wall.Id);
             return ApiResponse.Ok(new { id = wall.Id, name = wall.Name });
+        }));
+
+        app.MapPost("/api/walls/light", (WallLight light) => Guard(async () =>
+        {
+            if (light is { On: null, Brightness: null, NightMode: null }) throw new ArgumentException("Say on, brightness or nightMode.");
+            if (light.Brightness is < 1 or > 100) throw new ArgumentException("The brightness is 1 to 100.");
+            var silent = await processes.LightAsync(light);
+            log.LogInformation("all walls: {Light}{Silent}", light, silent.Count == 0 ? "" : $", no answer from {string.Join(", ", silent)}");
+            return ApiResponse.Ok(new { silent = silent.Select(id => store.Find(id)?.Name ?? id) });
         }));
 
         app.MapPut("/api/walls/{id}", (string id, WallRequest body) => Guard(async () =>
