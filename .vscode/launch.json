@@ -10,9 +10,9 @@
             "request": "launch",
             "preLaunchTask": "build",
             // If you have changed target frameworks, make sure to update the program path.
-            "program": "${workspaceFolder}/verpixeld/bin/Debug/net8.0/verpixeld.dll",
+            "program": "${workspaceFolder}/verpixeld.Orchestrator/bin/Debug/net10.0/verpixeld.dll",
             "args": [],
-            "cwd": "${workspaceFolder}/verpixeld",
+            "cwd": "${workspaceFolder}/verpixeld.Orchestrator",
             "stopAtEntry": false,
             // Enable launching a web browser when ASP.NET Core starts. For more information: https://aka.ms/VSCode-CS-LaunchJson-WebBrowser
             "serverReadyAction": {

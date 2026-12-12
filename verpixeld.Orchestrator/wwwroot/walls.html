@@ -1,0 +1,157 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Walls – verpixeld</title>
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg">
+    <!-- Google Fonts - Distinctive typography -->
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Orbitron:wght@400;500;600;700;800;900&family=Rajdhani:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/variables.css">
+    <link rel="stylesheet" href="/css/base.css">
+    <link rel="stylesheet" href="/css/components.css">
+    <link rel="stylesheet" href="/css/forms.css">
+    <link rel="stylesheet" href="/css/cards.css">
+    <link rel="stylesheet" href="/css/modals.css">
+    <link rel="stylesheet" href="/css/tabs.css">
+    <link rel="stylesheet" href="/css/features/settings.css">
+    <link rel="stylesheet" href="/css/features/console-log.css">
+    <link rel="stylesheet" href="/css/features/overview.css">
+    <link rel="stylesheet" href="/css/responsive.css">
+    <link rel="stylesheet" href="/css/animations.css">
+</head>
+<body>
+  <div class="container">
+    <div class="header-actions">
+      <button id="restart-btn" class="btn-icon btn-icon-danger" title="Restart">
+        <span>⏻</span>
+      </button>
+      <button id="theme-toggle" class="btn-icon" title="Toggle theme">
+        <span class="theme-icon-light">🌙</span>
+        <span class="theme-icon-dark" style="display:none;">☀️</span>
+      </button>
+    </div>
+
+    <h1 class="logo-title">verpixeld</h1>
+    <p class="subtitle">LED Matrix Control System</p>
+
+    <main id="overview">
+      <div class="wall-cards" id="wall-cards" aria-live="polite"></div>
+
+      <div class="tab-section">
+        <div class="tab-section-header">
+          <h3 class="tab-section-title">
+            <span class="tab-section-title-icon">➕</span>
+            Add a wall
+          </h3>
+        </div>
+        <div class="tab-section-body">
+          <p class="settings-hint">
+            Each wall has its own layouts, schedule, night mode, media and settings.
+            To make an existing wall bigger, open it and add panels under Settings, Network.
+          </p>
+          <form class="wall-add" data-submit="add-wall" autocomplete="off">
+            <label>Name <input type="text" name="name" class="settings-input" maxlength="40" required placeholder="Hallway"></label>
+            <label>Address of its panel or receiver <input type="text" name="host" class="settings-input" maxlength="120" placeholder="192.168.1.60, or empty for a simulation"></label>
+            <button type="submit" class="btn btn-primary">Add wall</button>
+          </form>
+        </div>
+      </div>
+
+    <!-- HTTPS Certificate -->
+    <div class="tab-section" id="certificate-section">
+      <div class="tab-section-header">
+        <h3 class="tab-section-title">
+          <span class="tab-section-title-icon">🔒</span>
+          HTTPS Certificate
+        </h3>
+      </div>
+      <div class="tab-section-body">
+        <!-- Current Certificate Info -->
+        <div id="cert-info-container">
+          <div class="cert-info" id="cert-info-grid">
+            <div class="cert-info-row">
+              <span class="system-info-label">Subject</span>
+              <span class="system-info-value" id="cert-subject">Loading...</span>
+            </div>
+            <div class="cert-info-row">
+              <span class="system-info-label">Issuer</span>
+              <span class="system-info-value" id="cert-issuer">Loading...</span>
+            </div>
+            <div class="cert-info-row">
+              <span class="system-info-label">Type</span>
+              <span class="system-info-value" id="cert-type">Loading...</span>
+            </div>
+            <div class="cert-info-row">
+              <span class="system-info-label">Valid until</span>
+              <span class="system-info-value" id="cert-expiry">Loading...</span>
+            </div>
+            <div class="cert-info-row">
+              <span class="system-info-label">Thumbprint</span>
+              <span class="system-info-value mono" id="cert-thumbprint">Loading...</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Upload Custom Certificate -->
+        <div class="settings-group" style="margin-top: 1rem;">
+          <h4 class="settings-group-title">Upload Custom Certificate</h4>
+          <p class="settings-hint" style="margin-bottom: 0.75rem;">
+            Upload a .pfx or .p12 certificate file to replace the self-signed certificate.
+            The server must be restarted for changes to take effect.
+          </p>
+          <div class="settings-row">
+            <label for="cert-file">Certificate File (.pfx)</label>
+            <input type="file" id="cert-file" accept=".pfx,.p12" class="settings-input" style="padding: 0.3rem;">
+          </div>
+          <div class="settings-row">
+            <label for="cert-password">Certificate Password</label>
+            <input type="password" id="cert-password" class="settings-input" placeholder="Enter certificate password">
+          </div>
+          <div class="settings-row settings-row-actions">
+            <button class="btn btn-small btn-primary" data-action="upload-certificate">Upload Certificate</button>
+            <button class="btn btn-small btn-secondary" data-action="regenerate-certificate">Regenerate Self-Signed</button>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Same markup as the console of a wall's page: features/console-log.js serves both -->
+    <div id="tab-console" data-log="/api/system/logs">
+      <div class="tab-section">
+        <div class="tab-section-header">
+          <h3 class="tab-section-title">
+            <span class="tab-section-title-icon">🖥️</span>
+            Log of all walls
+          </h3>
+          <div class="tab-section-actions">
+            <span id="console-line-count" class="text-muted" style="font-size: 0.75rem;">0 lines</span>
+          </div>
+        </div>
+        <div class="tab-section-body" style="padding: 0;">
+          <div class="console-toolbar">
+            <input type="text" class="console-filter" placeholder="🔍 Filter: vlc  -night  -health" title="Words must all appear; a word with - in front hides those lines" data-input="filter" autocomplete="off">
+            <select class="console-level-filter" data-change="level" title="Show only warnings and errors, or errors only">
+              <option value="all">All levels</option>
+              <option value="warn">Warnings + errors</option>
+              <option value="error">Errors only</option>
+            </select>
+            <button class="console-toolbar-btn" id="console-pause-btn" data-action="pause">⏸ Pause</button>
+            <button class="console-toolbar-btn" data-action="clear">🗑️ Clear</button>
+            <button class="console-toolbar-btn" data-action="bottom">⬇ Bottom</button>
+            <div class="console-status">
+              <div class="console-autoscroll active" id="console-autoscroll" title="Auto-scroll active"></div>
+            </div>
+          </div>
+          <div class="console-output" id="console-output"></div>
+        </div>
+      </div>
+    </div>
+    </main>
+  </div>
+
+  <script type="module" src="/js/overview.js"></script>
+</body>
+</html>

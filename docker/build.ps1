@@ -9,14 +9,18 @@ param(
 $ErrorActionPreference = "Stop"
 $root = Split-Path $PSScriptRoot -Parent
 $cmRoot = Join-Path (Split-Path $root -Parent) "CanvasManagement"
-$csproj = Join-Path $root "verpixeld\verpixeld.csproj"
+$projects = @("verpixeld.Wall", "verpixeld.Orchestrator") | ForEach-Object { Join-Path $root "$_\$_.csproj" }
 $out = Join-Path $PSScriptRoot "publish"
 
 Write-Host "Publishing linux-x64 (SkipNative=true, no GPIO .so)..."
-dotnet publish $csproj -c Release -r linux-x64 --self-contained false `
-    -p:SkipNative=true -p:PublishReadyToRun=false `
-    -o $out
-if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+if (Test-Path $out) { Remove-Item $out -Recurse -Force }   # nothing from an older layout gets into the image
+foreach ($project in $projects) {
+    # One after the other into one folder: verpixeld.dll starts verpixeld.Wall.dll next to it, once per wall.
+    dotnet publish $project -c Release -r linux-x64 --self-contained false `
+        -p:SkipNative=true -p:PublishReadyToRun=false `
+        -o $out
+    if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+}
 
 $fontSrc = Join-Path $cmRoot "Fonts"
 if (Test-Path $fontSrc) {

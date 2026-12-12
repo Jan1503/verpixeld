@@ -1,0 +1,49 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- The program people start: web page, certificate, list of walls, and the way to each of them. It drives
+       no wall itself, so it references neither verpixeld.Wall nor CanvasManagement. -->
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <AssemblyName>verpixeld</AssemblyName>
+    <RootNamespace>verpixeld.Orchestrator</RootNamespace>
+    <TargetFramework>net10.0</TargetFramework>
+    <ServerGarbageCollection>false</ServerGarbageCollection>
+    <ConcurrentGarbageCollection>true</ConcurrentGarbageCollection>
+  </PropertyGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="verpixeld.Tests" />
+    <Using Include="verpixeld.Common" />
+    <Using Include="verpixeld.Contracts" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\verpixeld.Contracts\verpixeld.Contracts.csproj" />
+    <ProjectReference Include="..\verpixeld.Common\verpixeld.Common.csproj" />
+    <!-- only to ask a new wall's panel who it is -->
+    <ProjectReference Include="..\..\pixplane\PixPlane.csproj" />
+    <ProjectReference Include="..\..\pixtone\Pixtone.csproj" />
+    <!-- Started as a process of its own, never linked. Here for the build order only. -->
+    <ProjectReference Include="..\verpixeld.Wall\verpixeld.Wall.csproj" ReferenceOutputAssembly="false" Private="false" />
+  </ItemGroup>
+  <ItemGroup>
+    <Content Update="wwwroot\**\*">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Update="appsettings.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+    <Content Update="appsettings.*.json">
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+    </Content>
+  </ItemGroup>
+  <!-- A build can be started as it is: the wall program lies next to this one, as in a deployment
+       (docker/build.ps1 and CanvasManagement/deploy.ps1 publish both into one folder). One folder, so that
+       native libraries, fonts and plugins next to the program are found by the walls as ever. -->
+  <Target Name="CopyWallProgram" AfterTargets="Build">
+    <MSBuild Projects="..\verpixeld.Wall\verpixeld.Wall.csproj" Targets="GetTargetPath">
+      <Output TaskParameter="TargetOutputs" PropertyName="WallProgram" />
+    </MSBuild>
+    <ItemGroup>
+      <WallFiles Include="$([System.IO.Path]::GetDirectoryName('$(WallProgram)'))\**\*" />
+    </ItemGroup>
+    <Copy SourceFiles="@(WallFiles)" DestinationFolder="$(OutDir)%(RecursiveDir)" SkipUnchangedFiles="true" UseHardlinksIfPossible="true" />
+  </Target>
+</Project>

@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="verpixeld/docs/webgui.jpg" alt="verpixeld Studio on a 256×128 wall: player bar with a playing video, the media layer beside a clock and a lava lamp over a plasma background" width="800">
+  <img src="docs/webgui.jpg" alt="verpixeld Studio on a 256×128 wall: player bar with a playing video, the media layer beside a clock and a lava lamp over a plasma background" width="800">
 </p>
 
 ---
@@ -97,11 +97,12 @@ One verpixeld, on a NAS for example, can run every wall in the house. Each wall 
 
 ```mermaid
 flowchart LR
-    UI["Browser<br/>one page, wall picker"] --> HOST
-    HA["Home Assistant"] <--> HOST
-    subgraph HOST["verpixeld host (NAS, PC or Pi)"]
-        W1["Main wall"]
-        W2["Hallway"]
+    UI["Browser"] --> O
+    HA["Home Assistant"] <--> W1 & W2
+    subgraph HOST["NAS, PC or Pi"]
+        O["Orchestrator<br/>web page, list of walls"]
+        O --> W1["Living room"]
+        O --> W2["Hallway"]
     end
     W1 -- picture --> P["Network panels<br/>RP2350, 256×128 each"]
     W2 -- "picture and sound" --> R["Raspberry Pi receiver<br/>HUB75 wall of any size"]
@@ -116,11 +117,11 @@ flowchart LR
 | **Camera at the wall** | A USB camera on the Pi can be a canvas in the Studio. It is off until you switch it on at the receiver, runs only while it is used, and only the host that drives the wall gets the picture |
 | **Games at the wall** | Gamepads at the Pi, by cable or paired over Bluetooth on the receiver's page, play the game on the wall. A second controller is player 2 in games that have one |
 | **HDMI at the wall** | The receiver can show the picture on a TV, sharp and scaled by the display hardware, or 1:1 for the sending card of a large LED wall, with or without HUB75 panels |
-| **Walls do not disturb each other** | Each one is its own process. If one ends, it is started again while the others keep running |
+| **All walls are equal** | Each one is its own process, started and watched by the orchestrator, which drives no wall itself. If one ends, it is started again while the others keep running |
 
-**Add a wall:** install the receiver on the Pi (or connect a panel), open **Settings → Walls**, enter a name and the address. Size, format and sound card are recognised.
+**Add a wall:** install the receiver on the Pi (or connect a panel), open the overview (the 🧱 at the top of a wall's page, or `/walls`), enter a name and the address. Size, format and sound card are recognised.
 
-A Pi can still run verpixeld on its own with `gpio` output. The details are under [What's new](#2026-12-11--several-independent-walls-on-one-host).
+A Pi can still run verpixeld on its own with `gpio` output. How the parts work together is under [Architecture](#%EF%B8%8F-architecture).
 
 ---
 
@@ -161,6 +162,14 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 ## What's new
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
+
+### 2026-12-12 — All walls are equal
+
+There is no first or main wall any more. verpixeld is an orchestrator that drives no wall itself, and any number of wall processes that know nothing of each other. The new overview page (`/walls`) shows all of them with a live picture, adds, renames, restarts and removes them, and has what belongs to no wall: the HTTPS certificate, the restart of the machine or container, and a log of everything. With a single wall, opening verpixeld still takes you straight to its page.
+
+Every wall has its page under `/wall/<id>/` and its API under `/wall/<id>/api/…`. One of them is the **default wall**: it answers addresses that name no wall, so panels, scripts and automations that call `/api/…` work as before. You choose it on the overview.
+
+**Updating:** the first start copies the settings and data of the former host wall to `Data/Walls/<id>/` and writes `Config/orchestrator.json`. Nothing old is changed or deleted, so going back to the version before is possible; what you change in the new version is not in the old files then. Names in Home Assistant stay the same. Settings from environment variables (`Network__Host`, `App__…`) are read once, at that first start; only `WebServer__…` is still read at every start.
 
 ### 2026-12-11 — Game controllers and HDMI at a Pi receiver
 
@@ -235,7 +244,7 @@ Video and YouTube started from **Media** follow that live size, so playback cove
 
 The NAS image plays VLC with audio off. There is no sound card, and retrying ALSA was filling the log and stalling the picture. Plugin DLLs on the Data volume are replaced when the image copy changes, so an update is not stuck on the first seed.
 
-Shared present-time / genlock is still the note in [MULTI_NETWORK_PANELS.md](verpixeld/docs/MULTI_NETWORK_PANELS.md).
+Shared present-time / genlock is still the note in [MULTI_NETWORK_PANELS.md](docs/MULTI_NETWORK_PANELS.md).
 
 ### 2026-08-29 — Voice settings live with the other AI settings
 
@@ -586,7 +595,7 @@ Search and play music from YouTube Music or internet radio — by voice or throu
 - **Genre Radio** — Say "Hey Pixel, spiele Trance Musik" to start endless genre playback with shuffled tracks and automatic queue refill
 - **Internet Radio** — Search and play live internet radio stations by genre using the Radio Browser API (free, no API key required)
 <p align="center">
-  <img src="verpixeld/docs/radio.jpg" alt="Radio page: saved stations, Radio Browser search, alarm clock and songs" width="620">
+  <img src="docs/radio.jpg" alt="Radio page: saved stations, Radio Browser search, alarm clock and songs" width="620">
 </p>
 
 - **Radio page** (Media → 📻 Radio) — Saved stations with logos (play, reorder, rename, remove), search by name, genre and country sorted by plays, votes, trend or bitrate, genre chips, stations by stream address, recently played, song titles read from the stream (ICY), earlier songs, previous / next station, import and export as JSON
@@ -644,7 +653,7 @@ Run verpixeld without physical LED matrix hardware:
 Manage HTTPS certificates through the web interface:
 
 - **Certificate Info** — View current certificate details (subject, issuer, expiry, thumbprint, self-signed status)
-- **Custom Upload** — Upload a `.pfx` / `.p12` certificate with password via the Settings tab
+- **Custom Upload** — Upload a `.pfx` / `.p12` certificate with password on the overview page (`/walls`)
 - **Regenerate** — Generate a new self-signed certificate with current local IPs/hostnames
 - **Auto-Generation** — Self-signed certificate created automatically on first run if none exists
 - **Configurable Path** — Override certificate path and password in `appsettings.json`
@@ -653,7 +662,26 @@ Manage HTTPS certificates through the web interface:
 
 ## 🏗️ Architecture
 
-`Program` is the host (CLI, Kestrel, middleware, shutdown). The **composition root** is `AddVerpixeldHost`: singletons for one process / one display. Hardware `Initialize` happens inside the `OutputRuntime` factory so width/height are known before `CanvasManager` is constructed. After `app.Build()`, `HostRuntime.Start` starts the render loop and HA; `HostOrchestrator.StartLocalModeAsync` loads the default scene and starts playlist, rotation, and the layout scheduler.
+Two programs lie in one folder:
+
+| Program | What it does |
+|---------|--------------|
+| **Orchestrator** (`verpixeld.dll`, the one you start) | Web page, HTTPS and certificate, list of walls (`Config/orchestrator.json`), start and supervision of their processes, and the way to them: `/wall/<id>/…` goes to that wall, everything that names none to the default wall. It has no canvas, no output and no player |
+| **Wall** (`verpixeld.Wall.dll`, one process per wall) | Everything below. It listens on the machine itself only, reads and writes `Data/Walls/<id>/`, and knows no other wall |
+
+```mermaid
+flowchart TB
+    B["Browser, panels, scripts"] -- "HTTP / HTTPS" --> O["Orchestrator"]
+    O -- "starts it, says who it is" --> A["Wall process<br/>Data/Walls/living-room"]
+    O -- "passes requests on" --> A
+    O --> C["Wall process<br/>Data/Walls/hallway"]
+    A --> OA["its panels and speakers"]
+    C --> OC["its panels and speakers"]
+```
+
+The two share only `verpixeld.Contracts` (messages) and `verpixeld.Common` (logging, certificate, settings files, Home Assistant client); neither references the other, and a test keeps it that way. Media files, extensions, filters and fonts are shared by all walls.
+
+Inside a wall, the **composition root** is `AddVerpixeldHost`: singletons for one process / one display. Hardware `Initialize` happens inside the `OutputRuntime` factory so width/height are known before `CanvasManager` is constructed. After `app.Build()`, `HostRuntime.Start` starts the render loop and HA; `WallStartup.StartLocalModeAsync` loads the default scene and starts playlist, rotation, and the layout scheduler.
 
 ```text
 ┌─────────────────────────────────────────────────────────────────┐
@@ -691,7 +719,7 @@ Manage HTTPS certificates through the web interface:
 │  ├────────────────┤ ├────────────────┤ ├─────────────────────┤  │
 │  │VoiceCommandSvc │ │RadioBrowserSvc │ │ FrameStreamService  │  │
 │  ├────────────────┤ ├────────────────┤ ├─────────────────────┤  │
-│  │CertificateSvc  │ │MediaProbeSvc   │ │ FfmpegCapabilities  │  │
+│  │AlarmService    │ │MediaProbeSvc   │ │ FfmpegCapabilities  │  │
 │  └────────────────┘ └────────────────┘ └─────────────────────┘  │
 └─────────────────────────────────────────────────────────────────┘
                                 │
@@ -789,7 +817,7 @@ Depends on the output you use:
 Common stack:
 
 - .NET 10.0 ASP.NET Core Runtime (framework-dependent publish)
-- FFmpeg with SMB support for network shares (on the Pi see the [build guide](verpixeld/docs/FFMPEG_SMB.md); the Docker image already includes it plus yt-dlp)
+- FFmpeg with SMB support for network shares (on the Pi see the [build guide](docs/FFMPEG_SMB.md); the Docker image already includes it plus yt-dlp)
 - `yt-dlp` (optional, YouTube — install a current binary, not the apt package)
 - Sibling checkouts: `CanvasManagement`, `pixplane`, `pixtone`, and rpi-rgb-led-matrix one level up (see step 1)
 
@@ -804,7 +832,7 @@ Common stack:
    # The project refers to the C# binding of the LED library here, also for builds without GPIO:
    git clone https://github.com/hzeller/rpi-rgb-led-matrix.git '../!Repos/rpi-rgb-led-matrix'
    # Copy the template, then edit OutputMode / Network.Host / Matrix size.
-   cp verpixeld/verpixeld/appsettings.example.json verpixeld/verpixeld/appsettings.json
+   cp verpixeld/verpixeld.Orchestrator/appsettings.example.json verpixeld/verpixeld.Orchestrator/appsettings.json
    # appsettings.json is gitignored (LAN IPs, cert password, HA token).
    ```
 
@@ -823,7 +851,7 @@ Common stack:
    ```powershell
    ./deploy.ps1 -Configuration Release -Rid linux-arm64 -FontsSource <folder-with-clean-.bdf-files>
    ```
-   Or build just the host: `dotnet publish -c Release -r linux-arm64` from `verpixeld/verpixeld/`.
+   Or build just verpixeld: `dotnet publish -c Release -r linux-arm64 -o <folder>` in `verpixeld.Wall/`, then the same in `verpixeld.Orchestrator/` with the same folder. To try it on your PC: `dotnet run --project verpixeld.Orchestrator`.
 
    Host tests (no Pi, no panel): `dotnet test` from this repository (`verpixeld.Tests`). Canvas engine tests live in the [CanvasManagement](https://github.com/Jan1503/canvasmanagement) sibling.
 
@@ -840,7 +868,7 @@ Common stack:
    ```
    `ColorBits` is the boot default (`8` or `14`) and must match the firmware at startup. After that, verpixeld live-switches the panel to the highest `panelColorBits` of visible canvases (network output only). Empty `PanelId` uses `Network.Host`; a bound id is re-resolved at boot (DHCP-safe).
 
-6. **System, runtime and service of the Pi** — see the [Raspberry Pi Setup Guide](verpixeld/docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
+6. **System, runtime and service of the Pi** — see the [Raspberry Pi Setup Guide](docs/RASPBERRY_PI_SETUP.md). For updates, [UPDATE.md](https://github.com/Jan1503/canvasmanagement/blob/main/UPDATE.md).
 
 7. **Web UI**
    - HTTP: `http://<pi-ip>:5000`
@@ -858,16 +886,16 @@ Network output only. The Pi host must be **stopped** while the container sends t
 
 2. Portainer: **Images → Import** that tar (not “Build from upload”). Tag `verpixeld:nas`. `pull_policy: never`.
 
-3. Stack from `docker/docker-compose.yml`. Set `Network__Host` to the **panel** IP. Example volume layout:
+3. Stack from `docker/docker-compose.yml`. Set `Network__Host` to the **panel** IP: it becomes the first wall when the container starts for the first time. After that change panels in the web page. Example volume layout:
    - host data → `/app/Data` (layouts, plugins, fonts)
-   - host config → `/app/Config` (settings overlay, `server.pfx`, seam JSON)
+   - host config → `/app/Config` (list of walls, web server settings, `server.pfx`)
    - NAS media library → `/app/Media` (read-only is fine)
 
    Do not bind the same host path to Data and Config. Do not create `Videos/` / `Audio/` folders inside a NAS library from the container.
 
 4. Web UI: `http://<nas-ip>:5000` (HTTPS off in the image). Local Media browses `/app/Media` folder by folder.
 
-`DOTNET_RUNNING_IN_CONTAINER` (or `/.dockerenv`) switches persist paths: Pi keeps files next to the DLL; Docker writes the overlay to `/app/Config` and plugins/fonts on the Data volume. File watchers on `/app` are disabled so Kestrel starts when Data/Config/Media are mounts. The Studio reboot control becomes **Restart container** in Docker and exits the process — keep `restart: unless-stopped` so Docker starts it again.
+`DOTNET_RUNNING_IN_CONTAINER` (or `/.dockerenv`) switches persist paths: Pi keeps files next to the DLL; Docker keeps the web server settings in `/app/Config` and plugins/fonts on the Data volume. The walls are in `Data/Walls/` either way. File watchers on `/app` are disabled so Kestrel starts when Data/Config/Media are mounts. The power button of a wall's page restarts that wall; the one on the overview reboots a Pi, and in Docker it exits the process — keep `restart: unless-stopped` so Docker starts it again.
 
 Bridge DNS has no mDNS: use a LAN IP for Home Assistant, or `extra_hosts`.
 
@@ -881,10 +909,11 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` / `POST` | `/api/walls` | Extra walls of this host with state and memory / add one `{name, host}` |
-| `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` (`main` = the first wall) / remove |
-| `POST` | `/api/walls/{id}/restart` | Restart one extra wall |
-| any | `/wall/{id}/api/…` | Every endpoint below, for an extra wall |
+| `GET` / `POST` | `/api/walls` | All walls with state, size and memory / add one `{name, host}` |
+| `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` / remove |
+| `POST` | `/api/walls/{id}/restart` | Restart one wall |
+| `PUT` | `/api/walls/{id}/default` | Make it the default wall, which answers addresses that name none |
+| any | `/wall/{id}/api/…` | The endpoints below for this wall; without `/wall/{id}` the default wall answers |
 | `GET` | `/api/media/status` | Full media player status (playback, position, metadata, alert state) |
 | `GET` | `/api/media/browse` | Folder listing for Local Media (`path=` relative to the Media root) |
 | `POST` | `/api/media/play/{filename}` | Play a local video file |
@@ -954,7 +983,8 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/homeassistant/notify` | Same overlay as MQTT `notify.verpixeld_wall` (REST / `notify.rest`) |
 | `GET` | `/api/panel/home` | Rooms for the panels (`/area?id=`, `/detectors`, `/door`, `/door.jpg`) |
 | `GET` | `/api/panel/home/alert` | Doorbell or smoke alarm now (`POST /test?kind=ring\|smoke`, `POST /dismiss`) |
-| `GET` | `/health` | Health check endpoint |
+| `GET` | `/health` | Health of all walls, the worst one counts (503 when unhealthy); `/wall/{id}/health` for one |
+| `GET` | `/api/system/logs` | Log of the orchestrator with the lines of all walls |
 
 ### Camera Alert Webhook
 
@@ -1140,9 +1170,9 @@ Detailed setup guides are in the `docs/` folder:
 
 | Guide | Description |
 |-------|-------------|
-| **[Audio & Bluetooth Setup](verpixeld/docs/BLUETOOTH_AUDIO_SETUP.md)** | Complete step-by-step guide for PulseAudio, Bluetooth pairing, system configuration, and troubleshooting |
-| **[FFmpeg Compilation](verpixeld/docs/FFMPEG_SMB.md)** | Compiling FFmpeg with PulseAudio output and SMB network share support |
-| **[Raspberry Pi Setup](verpixeld/docs/RASPBERRY_PI_SETUP.md)** | Pi as host or as receiver, runtime, service, updates, HTTPS certificate, reboot button |
+| **[Audio & Bluetooth Setup](docs/BLUETOOTH_AUDIO_SETUP.md)** | Complete step-by-step guide for PulseAudio, Bluetooth pairing, system configuration, and troubleshooting |
+| **[FFmpeg Compilation](docs/FFMPEG_SMB.md)** | Compiling FFmpeg with PulseAudio output and SMB network share support |
+| **[Raspberry Pi Setup](docs/RASPBERRY_PI_SETUP.md)** | Pi as host or as receiver, runtime, service, updates, HTTPS certificate, reboot button |
 
 ### Quick Bluetooth Test
 

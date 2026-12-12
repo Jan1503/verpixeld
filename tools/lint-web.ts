@@ -1,4 +1,4 @@
-// Checks the web UI modules (verpixeld/wwwroot/js) for mistakes a browser only reports at run time:
+// Checks the web UI modules (verpixeld.Orchestrator/wwwroot/js) for mistakes a browser only reports at run time:
 // a name used but neither declared nor imported (no-undef), assignments to imports, redeclarations,
 // duplicate keys, unreachable code. Deno knows most browser APIs; the few it does not are listed below.
 //
@@ -10,6 +10,7 @@ const BROWSER_GLOBALS = new Set([
   "document",
   "CSS",
   "Image",
+  "Option",
   "requestAnimationFrame",
   // set by ui/toast.js on window and used bare by a few modules
   "toast",
@@ -17,7 +18,7 @@ const BROWSER_GLOBALS = new Set([
 
 const root = new URL("..", import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, "$1");
 const config = `${root}tools/lint-web.json`;
-const target = `${root}verpixeld/wwwroot/js`;
+const target = `${root}verpixeld.Orchestrator/wwwroot/js`;
 
 const { stdout, stderr } = await new Deno.Command(Deno.execPath(), {
   args: ["lint", "--config", config, "--json", target],
@@ -47,7 +48,7 @@ const scan = async (path: string) => {
     if (m) inline.push(`${path.split("/wwwroot/").pop()}:${i + 1}  inline handler  ${line.trim().slice(0, 90)}`);
   });
 };
-await scan(`${root}verpixeld/wwwroot/index.html`);
+for (const page of ["index.html", "walls.html"]) await scan(`${root}verpixeld.Orchestrator/wwwroot/${page}`);
 const walk = async (dir: string): Promise<void> => {
   for await (const e of Deno.readDir(dir)) {
     const p = `${dir}/${e.name}`;

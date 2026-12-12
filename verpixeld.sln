@@ -3,7 +3,7 @@ Microsoft Visual Studio Solution File, Format Version 12.00
 # Visual Studio Version 18
 VisualStudioVersion = 18.1.11312.151
 MinimumVisualStudioVersion = 10.0.40219.1
-Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "verpixeld", "verpixeld\verpixeld.csproj", "{17D6ECEF-94EA-4C26-BCCC-3044CFBE02B0}"
+Project("{9A19103F-16F7-4668-BE54-9A1E7A4F7556}") = "verpixeld.Orchestrator", "verpixeld.Orchestrator\verpixeld.Orchestrator.csproj", "{17D6ECEF-94EA-4C26-BCCC-3044CFBE02B0}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "RPiRgbLEDMatrix", "..\..\!Repos\rpi-rgb-led-matrix\bindings\c#\RPiRgbLEDMatrix.csproj", "{0588EE56-6FC2-B9A9-84F4-99588222D4FE}"
 EndProject
@@ -12,6 +12,8 @@ EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "verpixeld.Contracts", "verpixeld.Contracts\verpixeld.Contracts.csproj", "{CCB6655E-8615-4E4D-BCFA-83E35DC79D10}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "verpixeld.Common", "verpixeld.Common\verpixeld.Common.csproj", "{30D79812-8776-478B-AFB4-69A503456774}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "verpixeld.Wall", "verpixeld.Wall\verpixeld.Wall.csproj", "{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -83,6 +85,18 @@ Global
 		{30D79812-8776-478B-AFB4-69A503456774}.Release|x64.Build.0 = Release|Any CPU
 		{30D79812-8776-478B-AFB4-69A503456774}.Release|x86.ActiveCfg = Release|Any CPU
 		{30D79812-8776-478B-AFB4-69A503456774}.Release|x86.Build.0 = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|x64.Build.0 = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Debug|x86.Build.0 = Debug|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|Any CPU.Build.0 = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|x64.ActiveCfg = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|x64.Build.0 = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|x86.ActiveCfg = Release|Any CPU
+		{17B76E31-5868-496A-B75D-DF0CAC5AFAF3}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

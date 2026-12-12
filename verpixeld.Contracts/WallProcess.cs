@@ -1,11 +1,22 @@
 namespace verpixeld.Contracts;
 
-/// <summary>How a wall process is started and addressed by the process that manages the walls.</summary>
+/// <summary>How the orchestrator starts a wall process and talks to it.</summary>
 public static class WallProcess
 {
-    /// <summary>Argument of a wall process. It then reads one line, a <see cref="WallStart" /> as JSON, from standard input.</summary>
-    public const string Argument = "--wall";
+    /// <summary>
+    ///     Every request to <c>/internal/…</c> of a wall carries its <see cref="WallStart.Secret" /> in this header.
+    ///     The orchestrator never passes it on from outside.
+    /// </summary>
+    public const string SecretHeader = "X-Wall-Secret";
 
-    /// <summary>Request header that tells a wall under which address its page was opened.</summary>
-    public const string AddressHeader = "X-Wall-Address";
+    /// <summary>GET, answers a <see cref="WallStatus" />.</summary>
+    public const string StatusPath = "/internal/status";
+
+    /// <summary>PUT, a <see cref="WallShared" />.</summary>
+    public const string SharedPath = "/internal/shared";
+
+    /// <summary>Letters, digits and hyphens: an id is a folder name and part of an address.</summary>
+    public static bool IsValidId(string? id) =>
+        id is { Length: > 0 and <= 24 } && id.All(c => c is >= 'a' and <= 'z' or >= '0' and <= '9' or '-') &&
+        id[0] != '-' && id[^1] != '-';
 }

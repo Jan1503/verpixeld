@@ -1,0 +1,152 @@
+using System.Diagnostics;
+using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Text.Json.Nodes;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using verpixeld.Orchestrator;
+using verpixeld.Tests.Baseline;
+
+namespace verpixeld.Tests.Endpoints;
+
+/// <summary>The real orchestrator with real wall processes in simulation, on an installation from before there were equal walls.</summary>
+public sealed class OrchestratorTests : IAsyncLifetime
+{
+    private readonly string _dir = Path.Combine(Path.GetTempPath(), "orchestrator-" + Guid.NewGuid().ToString("N"));
+    private string Root => Path.Combine(_dir, "root");
+    private WebApplication _app = null!;
+    private HttpClient _http = null!;
+
+    public async Task InitializeAsync()
+    {
+        Write("app/appsettings.json", """
+            { "App": { "OutputMode": "simulation", "SimulationMode": true, "DisplayWidth": 256, "DisplayHeight": 128 },
+              "WebServer": { "HttpPort": 0, "EnableHttps": false } }
+            """);
+        Write("root/Config/appsettings.json", """{ "App": { "DisplayWidth": 512 } }""");
+        Write("root/Data/Layouts/Evening.json", "{ \"Name\": \"Evening\" }");
+        Write("root/Data/Walls/walls.json", """{ "MainName": "Living room", "Walls": [ { "Id": "hallway", "Name": "Hallway" } ] }""");
+        Write("root/Data/Walls/hallway/Config/appsettings.json",
+            """{ "App": { "OutputMode": "simulation", "SimulationMode": true, "DisplayWidth": 384, "DisplayHeight": 192 } }""");
+
+        _app = OrchestratorApp.Create(new InstallPaths(Root), Path.Combine(_dir, "app"),
+            Path.Combine(AppContext.BaseDirectory, "verpixeld.Wall.dll"), new LogService(), address: IPAddress.Loopback);
+        await _app.StartAsync();
+        _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(_app.Urls.First()) };
+    }
+
+    public async Task DisposeAsync()
+    {
+        _http.Dispose();
+        await _app.StopAsync();
+        await _app.DisposeAsync();
+        Directory.Delete(_dir, true);
+    }
+
+    private void Write(string path, string text)
+    {
+        var file = Path.Combine(_dir, path);
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, text);
+    }
+
+    private async Task<JsonNode> Get(string url) => (await _http.GetFromJsonAsync<JsonNode>(url))!;
+    private async Task<JsonNode[]> Walls() => [.. (await Get("/api/walls"))["data"]!["walls"]!.AsArray().Select(w => w!)];
+    private async Task<string?> Resolution(string prefix) => (string?)(await Get(prefix + "/api/status"))["data"]!["displayResolution"];
+
+    private async Task Until(Func<Task<bool>> met, string what)
+    {
+        for (var i = 0; i < 240; i++)
+        {
+            if (await met()) return;
+            await Task.Delay(250);
+        }
+        Assert.Fail($"{what} did not happen: {string.Join(" | ", _app.Services.GetRequiredService<LogService>().GetLatest().Entries.Select(e => e.Message))}");
+    }
+
+    private Task AllRun(int count) => Until(async () =>
+        await Walls() is var walls && walls.Length == count && walls.All(w => (string?)w["state"] == "running" && w["output"] != null), $"{count} running wall(s)");
+
+    [Fact]
+    public async Task Walls_are_equal_and_one_answers_for_those_who_name_none()
+    {
+        await AllRun(2);
+        var walls = await Walls();
+        Assert.Equal([("living-room", true, 512), ("hallway", false, 384)],
+            walls.Select(w => ((string)w["id"]!, (bool)w["default"]!, (int)w["width"]!)));
+
+        // each one under its own address, with its own data
+        Assert.Equal("512x128", await Resolution("/wall/living-room"));
+        Assert.Equal("384x192", await Resolution("/wall/hallway"));
+        Assert.Contains("Evening", await _http.GetStringAsync("/wall/living-room/api/layout/saved"));
+        Assert.DoesNotContain("Evening", await _http.GetStringAsync("/wall/hallway/api/layout/saved"));
+
+        // without a name: the default one, which can be changed while both run
+        Assert.Equal("512x128", await Resolution(""));
+        (await _http.PutAsync("/api/walls/hallway/default", null)).EnsureSuccessStatusCode();
+        Assert.Equal("384x192", await Resolution(""));
+
+        // pages
+        Assert.Equal("/walls", (await _http.GetAsync("/")).Headers.Location?.ToString());
+        Assert.Equal("/wall/hallway/", (await _http.GetAsync("/wall/hallway")).Headers.Location?.ToString());
+        Assert.Contains("<html lang=\"en\" data-wall-name=\"Hallway\" data-default-wall>", await _http.GetStringAsync("/wall/hallway/"));
+        Assert.Contains("data-wall-name=\"Living room\">", await _http.GetStringAsync("/wall/living-room/"));
+        Assert.Equal("/walls", (await _http.GetAsync("/wall/nobody/")).Headers.Location?.ToString());
+        Assert.Contains("overview", await _http.GetStringAsync("/walls"));
+        Assert.Equal("no-cache", (await _http.GetAsync("/js/main.js")).Headers.CacheControl?.ToString());
+
+        // what is the orchestrator's stays there, what is between it and a wall too
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/wall/hallway/api/walls")).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/wall/nobody/api/status")).StatusCode);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/wall/hallway" + WallProcess.StatusPath);
+        request.Headers.Add(WallProcess.SecretHeader, "guess");
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.SendAsync(request)).StatusCode);
+        Assert.Equal(2, (await JsonNode.ParseAsync(await (await _http.GetAsync("/health")).Content.ReadAsStreamAsync()))!["walls"]!.AsArray().Count);
+        Assert.Contains("[Hallway]", await _http.GetStringAsync("/api/system/logs?count=1000"));
+        Assert.DoesNotContain("[Hallway]", await _http.GetStringAsync("/wall/hallway/api/logs?count=1000"));
+    }
+
+    [Fact]
+    public async Task Walls_come_go_and_come_back()
+    {
+        await AllRun(2);
+        var added = await (await _http.PostAsJsonAsync("/api/walls", new { name = "Kitchen" })).Content.ReadFromJsonAsync<JsonNode>();
+        Assert.Equal("kitchen", (string?)added!["data"]!["id"]);
+        await AllRun(3);
+
+        // one that ends is started again, the others go on
+        (await _http.PostAsync("/wall/kitchen/api/system/reboot", null)).EnsureSuccessStatusCode();
+        await Until(async () => (int)(await Walls())[2]["restarts"]! == 1, "a restart");
+        await AllRun(3);
+        Assert.Equal([0, 0, 1], (await Walls()).Select(w => (int)w["restarts"]!));
+
+        // the default one can go as well
+        Assert.True((bool)(await (await _http.DeleteAsync("/api/walls/living-room")).Content.ReadFromJsonAsync<JsonNode>())!["success"]!);
+        Assert.Equal("384x192", await Resolution(""));
+        await _http.DeleteAsync("/api/walls/kitchen");
+        Assert.Equal("/wall/hallway/", (await _http.GetAsync("/")).Headers.Location?.ToString());   // nothing to choose
+
+        // none at all is fine too
+        await _http.DeleteAsync("/api/walls/hallway");
+        Assert.Empty(await Walls());
+        Assert.Equal("/walls", (await _http.GetAsync("/")).Headers.Location?.ToString());
+        Assert.Equal(HttpStatusCode.NotFound, (await _http.GetAsync("/api/status")).StatusCode);
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/health")).StatusCode);
+    }
+
+    /// <summary>A panel learns where to reach the API from its wall; the default one without its name, as ever.</summary>
+    [Fact]
+    public async Task The_address_people_use_is_kept()
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/walls");
+        request.Headers.Host = "10.0.0.3:5001";
+        (await _http.SendAsync(request)).EnsureSuccessStatusCode();
+        await _http.GetAsync("/walls");   // loopback means nothing to anybody else
+        var list = JsonSerializer.Deserialize<JsonNode>(await File.ReadAllTextAsync(Path.Combine(Root, "Config", "orchestrator.json")))!;
+        Assert.Equal("http://10.0.0.3:5001", (string?)list["Address"]);
+    }
+
+    [Fact]
+    public void Every_route_is_still_there() => BaselineFile.Check("../Baseline/routes-orchestrator.txt", HostFixture.RoutesOf(_app));
+}

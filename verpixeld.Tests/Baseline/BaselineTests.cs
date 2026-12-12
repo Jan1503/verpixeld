@@ -13,7 +13,7 @@ public sealed class BaselineTests(HostFixture host)
 {
     /// <summary>The panels, Home Assistant automations and scripts call these.</summary>
     [Fact]
-    public void Every_route_is_still_there() => BaselineFile.Check("routes.txt", host.Routes());
+    public void Every_route_of_a_wall_is_still_there() => BaselineFile.Check("routes.txt", host.Routes());
 
     /// <summary>A changed id leaves a dead entity in Home Assistant and breaks dashboards and automations.</summary>
     [Fact]

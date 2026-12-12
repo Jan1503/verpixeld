@@ -78,7 +78,10 @@ public class LogService
     /// <summary>A message from <see cref="HostLoggerProvider"/>: kept, and on the console if it matters.</summary>
     internal void Write(LogLevel level, string category, string line) => Add(level, category, line);
 
-    private void Add(LogLevel level, string category, string line)
+    /// <summary>A line another process wrote, which decided itself that it matters: kept and printed as it is.</summary>
+    public void Relay(string source, string line) => Add(GuessLevel(line), source, $"[{source}] {line}", true);
+
+    private void Add(LogLevel level, string category, string line, bool always = false)
     {
         bool print;
         lock (_addLock)
@@ -97,7 +100,7 @@ public class LogService
             while (_entries.Count > MaxEntries)
                 _entries.TryDequeue(out _);
 
-            print = ShouldPrint(level, category, line, now);
+            print = always || ShouldPrint(level, category, line, now);
         }
 
         if (print && !_out.Writer.TryWrite(line))

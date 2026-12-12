@@ -1,10 +1,11 @@
 # Portainer: Images → Import the tar from build.ps1, then Stacks → Add stack → paste this.
 # Default image includes LibVLC. Smaller build without the VLC player: build.ps1 -SkipVlc -Tar
-# Set Network__Host to the first panel IP. Extra panels are added in Settings → Network
-# (saved on the config volume). Unicast UDP works on the bridge; discovery (VPXD)
+# Set Network__Host to the first panel IP. Network__… and App__… are read once, when the container starts for
+# the first time, and become the settings of the first wall; after that they are changed on its page
+# (saved on the data volume). Unicast UDP works on the bridge; discovery (VPXD)
 # needs host networking — uncomment network_mode and drop ports if the NAS allows it.
 #
-# restart: unless-stopped is required so Studio "Restart container" (process exit) comes back.
+# restart: unless-stopped is required so the restart on the overview page (process exit) comes back.
 #
 # Do not run this at the same time as the Pi host (both would send to UDP 7777).
 # Host paths below are TrueNAS examples — change them to yours.

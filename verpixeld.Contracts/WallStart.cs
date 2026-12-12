@@ -1,14 +1,28 @@
 namespace verpixeld.Contracts;
 
 /// <summary>
-///     What a wall process is told when it starts. Standard input stays open afterwards; when it closes, the
-///     wall ends.
+///     What a wall process is told when it starts: one line of JSON on standard input. Standard input stays open
+///     afterwards; when it closes, the wall ends.
 /// </summary>
 /// <param name="Id">Folder under Data/Walls and part of its address.</param>
 /// <param name="Port">Loopback port the wall listens on.</param>
 /// <param name="Root">Folder with Config, Data and Media of the whole installation.</param>
 /// <param name="LocalOutputs">The wall may drive this machine's GPIO, HDMI and SPI. True for one wall at most.</param>
-public sealed record WallStart(string Id, string Name, int Port, string Root, HaNames HomeAssistant, bool LocalOutputs);
+/// <param name="Secret">Word that opens <c>/internal/…</c> for the orchestrator.</param>
+public sealed record WallStart(
+    string Id, string Name, int Port, string Root, HaNames HomeAssistant, bool LocalOutputs, string Secret, WallShared Shared);
+
+/// <summary>
+///     What the orchestrator owns and every wall needs. Always the whole state, so a lost message heals with
+///     the next one.
+/// </summary>
+/// <param name="Address">Where panels and people reach this wall from outside; null until somebody opened the page.</param>
+public sealed record WallShared(string? Address);
+
+/// <summary>What a wall says about itself.</summary>
+/// <param name="Output">network, hdmi, spi, gpio or simulation.</param>
+/// <param name="Hosts">Addresses of the LED panels it sends to.</param>
+public sealed record WallStatus(int Width, int Height, double Fps, string Output, IReadOnlyList<string> Hosts);
 
 /// <summary>
 ///     Names of a wall's devices in Home Assistant. They are stored with the wall and never change, because

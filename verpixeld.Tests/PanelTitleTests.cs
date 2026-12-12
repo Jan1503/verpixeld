@@ -111,7 +111,7 @@ public class PublicAddressTests
     [InlineData("http", "[::1]:5000", null)]
     [InlineData("http", "", null)]
     public void Only_lan_addresses_are_kept(string scheme, string host, string? expected) =>
-        Assert.Equal(expected, verpixeld.Services.PublicAddress.FromRequest(scheme, host));
+        Assert.Equal(expected, verpixeld.Orchestrator.PublicAddress.FromRequest(scheme, host));
 
     [Fact]
     public void Api_packet_carries_the_address()

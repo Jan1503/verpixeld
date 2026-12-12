@@ -13,7 +13,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\verpixeld\verpixeld.csproj" />
+    <ProjectReference Include="..\verpixeld.Orchestrator\verpixeld.Orchestrator.csproj" />
+    <ProjectReference Include="..\verpixeld.Wall\verpixeld.Wall.csproj" />
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
   </ItemGroup>
 

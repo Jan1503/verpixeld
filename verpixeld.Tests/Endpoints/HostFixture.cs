@@ -14,7 +14,7 @@ using verpixeld.WebApi;
 namespace verpixeld.Tests.Endpoints;
 
 /// <summary>
-///     The real host with the real services and endpoint groups, in simulation output, listening on a free
+///     A wall with the real services and endpoint groups, in simulation output, listening on a free
 ///     loopback port. The render loop is not started (Program does that separately), so endpoints work on the
 ///     layout and stores directly. Data lands in the test's output folder (AppPaths): tests use names of their
 ///     own and remove what they create.
@@ -27,8 +27,10 @@ public sealed class HostFixture : IAsyncLifetime
 
     public IServiceProvider Services => _app!.Services;
 
-    /// <summary>Every route of the host as "GET /api/status", sorted.</summary>
-    public IReadOnlyList<string> Routes() => ((IEndpointRouteBuilder)_app!).DataSources
+    /// <summary>Every route of the wall as "GET /api/status", sorted.</summary>
+    public IReadOnlyList<string> Routes() => RoutesOf(_app!);
+
+    public static IReadOnlyList<string> RoutesOf(IEndpointRouteBuilder app) => app.DataSources
         .SelectMany(d => d.Endpoints).OfType<RouteEndpoint>()
         .SelectMany(e => (e.Metadata.GetMetadata<IHttpMethodMetadata>()?.HttpMethods ?? ["ANY"])
             .Select(m => $"{m} /{e.RoutePattern.RawText?.Trim('/')}"))
@@ -51,7 +53,8 @@ public sealed class HostFixture : IAsyncLifetime
             ["HomeAssistant:Enabled"] = "false"
         });
         builder.Services.AddAppConfiguration(builder.Configuration);
-        builder.Services.AddVerpixeldHost(builder.Configuration, new LogService());
+        builder.Services.AddSingleton(new LogService());
+        builder.Services.AddVerpixeldHost(builder.Configuration);
         builder.WebHost.UseUrls("http://127.0.0.1:0");
 
         _app = builder.Build();

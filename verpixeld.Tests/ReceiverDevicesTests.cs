@@ -1,10 +1,8 @@
 using System.Text.Json.Nodes;
-using Microsoft.Extensions.Configuration;
 using PixPlane;
 using PixTone;
-using verpixeld.Configuration;
 using verpixeld.Services;
-using verpixeld.Walls;
+using verpixeld.Orchestrator;
 
 namespace verpixeld.Tests;
 
@@ -46,11 +44,10 @@ public class ReceiverDevicesTests
     [Fact]
     public void A_new_wall_with_a_sound_card_plays_there()
     {
-        var main = new ConfigurationBuilder().Build();
-        var panel = new NetworkPanelTarget { Host = "10.0.0.5", Width = 384, Height = 192, Rgb = true };
-        var sound = WallStore.InitialSettings(main, panel, true)["PixTone"]!;
+        Assert.True(PanelDiscovery.TryParseStatusJson(Status, "10.0.0.5", "http", out var panel));
+        var sound = WallStore.InitialSettings([], panel, true)["PixTone"]!;
         var board = Assert.Single(sound["Panels"]!.AsArray())!;
         Assert.Equal(("10.0.0.5", true), ((string?)board["Host"], (bool)board["Audio"]!));
-        Assert.Null(WallStore.InitialSettings(main, panel)["PixTone"]!["Panels"]);
+        Assert.Null(WallStore.InitialSettings([], panel)["PixTone"]!["Panels"]);
     }
 }

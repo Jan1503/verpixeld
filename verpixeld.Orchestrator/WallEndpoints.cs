@@ -1,0 +1,106 @@
+using Microsoft.AspNetCore.Http.Features;
+using PixPlane;
+using PixTone;
+
+namespace verpixeld.Orchestrator;
+
+/// <summary>
+///     The list of walls (<c>/api/walls</c>) and the way to them: <c>/wall/{id}/…</c> goes to that wall, and what
+///     nobody here answers goes to the default wall, so programs that know no walls keep working.
+/// </summary>
+[LogTag("WALLS")]
+public static class WallEndpoints
+{
+    public sealed record WallRequest(string? Name, string? Host);
+
+    public static void MapWallEndpoints(this WebApplication app, WallStore store, WallProcesses processes)
+    {
+        var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WallEndpoints));
+
+        app.MapGet("/api/walls", () => ApiResponse.Ok(new
+        {
+            inContainer = InstallPaths.RunningInContainer(),   // decides what a restart from here means
+            walls = store.All.Select(w =>
+            {
+                var (state, status, memory, restarts) = processes.StatusOf(w.Id);
+                return new
+                {
+                    id = w.Id, name = w.Name, @default = w.Id == store.Default?.Id, state, memoryMb = memory, restarts,
+                    width = status?.Width, height = status?.Height, fps = status?.Fps, output = status?.Output,
+                    hosts = status?.Hosts ?? []
+                };
+            })
+        }));
+
+        app.MapPost("/api/walls", (WallRequest body) => Guard(async () =>
+        {
+            var address = body.Host?.Trim() ?? "";
+            PanelAnnouncement? panel = null;
+            if (address.Length > 0)
+            {
+                panel = await PanelDiscovery.QueryStatusAsync(address) ??
+                        throw new ArgumentException($"No panel answers at {address}.");
+                if (InUse(panel.Host) is { } user) throw new ArgumentException($"{panel.Host} already belongs to '{user}'.");
+            }
+
+            var sound = panel != null && await AudioDiscovery.QueryStatusAsync(panel.Host) != null;
+            var wall = store.Add(body.Name ?? "", panel, sound);
+            processes.Start(wall);
+            log.LogInformation("added '{Name}' ({Id})", wall.Name, wall.Id);
+            return ApiResponse.Ok(new { id = wall.Id, name = wall.Name });
+        }));
+
+        app.MapPut("/api/walls/{id}", (string id, WallRequest body) => Guard(async () =>
+        {
+            var wall = store.Rename(id, body.Name ?? "");
+            await processes.RestartAsync(wall);   // it is told its name when it starts
+            return ApiResponse.Ok(new { id = wall.Id, name = wall.Name });
+        }));
+
+        app.MapPut("/api/walls/{id}/default", (string id) => Guard(async () =>
+        {
+            store.SetDefault(id);
+            log.LogInformation("'{Id}' is the default wall now", id);
+            await processes.ShareAsync();   // two walls swap their addresses
+            return ApiResponse.Ok("Saved");
+        }));
+
+        app.MapPost("/api/walls/{id}/restart", (string id) => Guard(async () =>
+        {
+            await processes.RestartAsync(store.Find(id) ?? throw new KeyNotFoundException($"No wall '{id}'."));
+            return ApiResponse.Ok("Restarting");
+        }));
+
+        app.MapDelete("/api/walls/{id}", (string id) => Guard(async () =>
+        {
+            if (store.Find(id) == null) throw new KeyNotFoundException($"No wall '{id}'.");
+            await processes.StopAsync(id);
+            var kept = store.Remove(id);
+            log.LogInformation("removed '{Id}', its files are in {Folder}", id, kept);
+            await processes.ShareAsync();   // another one may be the default now
+            return ApiResponse.Ok(new { kept });
+        }));
+
+        var forwarder = new WallForwarder(processes);
+        app.Map("/wall/{id}/{**rest}", (HttpContext context, string id) =>
+        {
+            var target = RawTarget(context);
+            var rest = target.IndexOf('/', "/wall/".Length);
+            return forwarder.SendAsync(context, store.Find(id), rest < 0 ? "/" : target[rest..]);
+        });
+        app.MapFallback("{**path}", context => forwarder.SendAsync(context, store.Default, RawTarget(context)));
+
+        string? InUse(string address) => store.All.FirstOrDefault(w =>
+            processes.StatusOf(w.Id).Status?.Hosts.Any(h => string.Equals(h.Trim(), address.Trim(), StringComparison.OrdinalIgnoreCase)) == true)?.Name;
+    }
+
+    // As sent, so nothing in a path is decoded twice.
+    private static string RawTarget(HttpContext context) => context.Features.Get<IHttpRequestFeature>()!.RawTarget;
+
+    private static async Task<IResult> Guard(Func<Task<IResult>> action)
+    {
+        try { return await action(); }
+        catch (Exception e) when (e is ArgumentException or KeyNotFoundException) { return ApiResponse.Fail(e.Message); }
+        catch (Exception e) { return ApiResponse.Error(e); }
+    }
+}

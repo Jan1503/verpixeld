@@ -1,14 +1,10 @@
 using System.Collections;
-using System.Diagnostics;
-using System.Net;
-using System.Net.Http.Json;
-using System.Net.Sockets;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using verpixeld.Configuration;
 using verpixeld.MediaPlayer.Audio;
-using verpixeld.Walls;
+using verpixeld.Orchestrator;
 
 namespace verpixeld.Tests;
 
@@ -44,11 +40,11 @@ public sealed class WallMigrationTests : IDisposable
     {
         var all = new Hashtable();
         foreach (var (name, value) in variables) all[name] = value;
-        return WallMigration.Run(Root, App, "Docker", all, _log.Add);
+        return WallMigration.Run(new InstallPaths(Root), App, "Docker", all, _log.Add);
     }
 
-    private string Wall(string id, string path) => Path.Combine(Root, "Data", "Walls", id, path);
-    private JsonNode Settings(string id) => JsonNode.Parse(File.ReadAllText(Wall(id, "Config/appsettings.json")))!;
+    private string InWall(string id, string path) => Path.Combine(Root, "Data", "Walls", id, path);
+    private JsonNode Settings(string id) => JsonNode.Parse(File.ReadAllText(InWall(id, "Config/appsettings.json")))!;
 
     private Dictionary<string, string> Files() => Directory.GetFiles(Root, "*", SearchOption.AllDirectories)
         .ToDictionary(f => Path.GetRelativePath(Root, f).Replace('\\', '/'), File.ReadAllText);
@@ -57,7 +53,7 @@ public sealed class WallMigrationTests : IDisposable
     {
         Write("root/Config/appsettings.json", """
             { "App": { "DisplayWidth": 512 }, "Network": { "Panels": [ { "Host": "10.0.0.1" }, { "Host": "10.0.0.2", "X": 256 } ] },
-              "PixTone": { "Host": "10.0.0.9", "Volume": 36, "Panels": [ { "Host": "10.0.0.9", "Name": "kitchen", "Enabled": true } ] },
+              "PixTone": { "Host": "10.0.0.9", "HostUrl": "https://10.0.0.3:5001", "Volume": 36, "Panels": [ { "Host": "10.0.0.9", "Name": "kitchen", "Enabled": true } ] },
               "WebServer": { "CertificatePassword": "x" } }
             """);
         Write("root/Config/appsettings.json.backup", "old");
@@ -82,9 +78,10 @@ public sealed class WallMigrationTests : IDisposable
             ("App__DisplayWidth", "300"), ("App__SimulationMode", "false"), ("PATH", "x"), ("Other__Secret", "y"));
 
         Assert.Equal("living-room", list.DefaultWall);
+        Assert.Equal("https://10.0.0.3:5001", list.Address);   // what the panels were told
         Assert.Equal([
-            new WallEntry("living-room", "Living room", HaNames.Original, true),
-            new WallEntry("hall-way", "Hallway", HaNames.For("hall-way"))
+            new Wall("living-room", "Living room", HaNames.Original, true),
+            new Wall("hall-way", "Hallway", HaNames.For("hall-way"))
         ], list.Walls);
 
         // everything from before is still there, unchanged
@@ -109,7 +106,7 @@ public sealed class WallMigrationTests : IDisposable
         Assert.Null(s["Other"]);
 
         // it loads as the options the wall uses, lists included
-        var network = new ConfigurationBuilder().AddJsonFile(Wall("living-room", "Config/appsettings.json")).Build()
+        var network = new ConfigurationBuilder().AddJsonFile(InWall("living-room", "Config/appsettings.json")).Build()
             .GetSection("Network").Get<NetworkOptions>()!;
         Assert.Equal(["10.0.0.1", "10.0.0.2"], network.StreamTargets().Select(t => t.Host));
         Assert.Equal("kitchen", Assert.Single(s["PixTone"].Deserialize<PixToneOutputService.PixToneOptions>()!.Panels!).Name);
@@ -119,7 +116,7 @@ public sealed class WallMigrationTests : IDisposable
     public void A_new_installation_gets_one_wall_from_the_environment()
     {
         var list = Run(("Network__Host", "10.0.0.7"));
-        Assert.Equal(new WallEntry("wall-1", "Wall 1", HaNames.Original, true), Assert.Single(list.Walls));
+        Assert.Equal(new Wall("wall-1", "Wall 1", HaNames.Original, true), Assert.Single(list.Walls));
         Assert.Equal("10.0.0.7", (string?)Settings("wall-1")["Network"]!["Host"]);
     }
 
@@ -128,11 +125,11 @@ public sealed class WallMigrationTests : IDisposable
     {
         OldInstallation();
         var first = Run();
-        File.WriteAllText(Wall("wall-1", "Data/alarms.json"), "changed");
+        File.WriteAllText(InWall("wall-1", "Data/alarms.json"), "changed");
         _log.Clear();
         var second = Run(("Network__Host", "10.0.0.8"));
         Assert.Equal(first.Walls, second.Walls);
-        Assert.Equal("changed", File.ReadAllText(Wall("wall-1", "Data/alarms.json")));
+        Assert.Equal("changed", File.ReadAllText(InWall("wall-1", "Data/alarms.json")));
         Assert.Empty(_log);
     }
 
@@ -144,7 +141,7 @@ public sealed class WallMigrationTests : IDisposable
         OldInstallation();
         Write($"root/Data/Walls/{leftover}/Data/alarms.json", "half");
         Assert.Equal("wall-1", Run().DefaultWall);
-        Assert.Equal("alarms", File.ReadAllText(Wall("wall-1", "Data/alarms.json")));
+        Assert.Equal("alarms", File.ReadAllText(InWall("wall-1", "Data/alarms.json")));
         Assert.False(Directory.Exists(Path.Combine(Root, "Data", "Walls", "_new")));
     }
 
@@ -162,71 +159,5 @@ public sealed class WallMigrationTests : IDisposable
         Write("root/Config/orchestrator.json", "{ broken");
         Assert.Throws<JsonException>(() => Run());
         Assert.Equal("{ broken", File.ReadAllText(Path.Combine(Root, "Config", "orchestrator.json")));
-    }
-
-    /// <summary>The real program, started the way every wall is, on the folder the migration made.</summary>
-    [Fact]
-    public async Task The_former_wall_of_the_host_runs_as_a_wall_process()
-    {
-        OldInstallation();
-        var entry = Run(("App__OutputMode", "simulation"), ("App__SimulationMode", "true")).Walls[0];
-        var shared = Files().Where(f => !f.Key.StartsWith("Data/Walls/")).ToDictionary();
-        var port = FreePort();
-
-        var info = new ProcessStartInfo("dotnet")
-        {
-            RedirectStandardInput = true, RedirectStandardOutput = true, RedirectStandardError = true, UseShellExecute = false
-        };
-        info.ArgumentList.Add(Path.Combine(AppContext.BaseDirectory, "verpixeld.dll"));
-        info.ArgumentList.Add(WallProcess.Argument);
-        using var process = Process.Start(info)!;
-        var output = new System.Text.StringBuilder();
-        process.OutputDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
-        process.ErrorDataReceived += (_, e) => { lock (output) output.AppendLine(e.Data); };
-        process.BeginOutputReadLine();
-        process.BeginErrorReadLine();
-        try
-        {
-            await process.StandardInput.WriteLineAsync(JsonSerializer.Serialize(
-                new WallStart(entry.Id, "Küche", port, Root, entry.HomeAssistant, entry.LocalOutputs)));
-            await process.StandardInput.FlushAsync();
-
-            using var http = new HttpClient { BaseAddress = new Uri($"http://127.0.0.1:{port}") };
-            JsonNode? status = null;
-            for (var i = 0; i < 120 && status == null && !process.HasExited; i++)
-            {
-                try { status = await http.GetFromJsonAsync<JsonNode>("/api/status"); }
-                catch (HttpRequestException) { await Task.Delay(500); }
-            }
-            lock (output) Assert.True(status != null, output.ToString());
-
-            Assert.Equal("512x128", (string?)status!["data"]!["displayResolution"]);
-            Assert.True((bool)status["data"]!["inContainer"]!);   // "restart" ends this process, not the machine
-            var layouts = await http.GetStringAsync("/api/layout/saved");
-            Assert.Contains("Evening", layouts);
-            Assert.Equal(HttpStatusCode.NotFound, (await http.GetAsync("/api/walls")).StatusCode);
-
-            process.StandardInput.Close();
-            await process.WaitForExitAsync(new CancellationTokenSource(TimeSpan.FromSeconds(20)).Token);
-            Assert.Equal(0, process.ExitCode);
-        }
-        finally
-        {
-            if (!process.HasExited)
-            {
-                process.Kill(true);
-                await process.WaitForExitAsync();
-            }
-        }
-
-        // nothing was written outside its own folder
-        Assert.Equal(shared, Files().Where(f => !f.Key.StartsWith("Data/Walls/")).ToDictionary());
-    }
-
-    private static int FreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }
