@@ -722,7 +722,7 @@ public class CanvasRotationService
         // Extension step — stop any video/camera this canvas was showing first.
         _video.Stop(canvas);
         StopCameraIfActive(canvas);
-        _content.AssignExtension(canvas, step.Extension, cfg);
+        _content.AssignExtension(canvas, step.Extension, cfg, rotating: true);
     }
 
     private void StopCameraIfActive(string canvas)

@@ -170,6 +170,7 @@ Dated from the public GitHub history so you can follow what landed when. Newest 
 - **Doorbell and smoke alarm reach every panel with a full screen**, whichever wall it shows and even if no wall runs. Rooms, favorites and door settings are the same on all panels.
 - A change of the sound panels takes effect while something plays, no longer with the next track.
 - The first start collects the panel lists of all walls in `Config/panels.json` and the door settings in `Config/panel_home.json`. The old files are only read.
+- **Choose the wall at the panel itself.** Regie and the Linux panel app show the wall's name at the top. A tap opens live pictures of all walls to pick another one (needs their current version).
 - For programs: `GET /api/panels`, `POST /api/panels/{name or address}/wall?id=`, `POST /api/panels/{name or address}/sound?id=` (no id: silent). The older `/api/audio/pixtone/panels` still answers.
 
 ### 2026-12-12 — All walls are equal

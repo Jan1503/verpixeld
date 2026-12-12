@@ -52,7 +52,7 @@ public class CanvasContentManager(
     ///     Assigns a dynamic extension to a specific canvas
     /// </summary>
     public CanvasContent AssignExtension(string canvasName, string extensionDisplayName,
-        Dictionary<string, object>? config = null)
+        Dictionary<string, object>? config = null, bool rotating = false)
     {
         lock (_opLock)
         {
@@ -60,11 +60,11 @@ public class CanvasContentManager(
         if (canvas == null) throw new InvalidOperationException($"Canvas '{canvasName}' not found in current layout");
 
         // Stop existing content on this canvas
-        StopContent(canvasName);
+        StopContent(canvasName, LogLevel.Debug);
         if (audioMixer != null)
             canvasManager.UseExtensionAudio(audioMixer);
 
-        _log.LogInformation("Assigning extension '{ExtensionDisplayName}' to canvas '{CanvasName}'", extensionDisplayName, canvasName);
+        _log.LogDebug("Assigning extension '{ExtensionDisplayName}' to canvas '{CanvasName}'", extensionDisplayName, canvasName);
 
         try
         {
@@ -80,7 +80,7 @@ public class CanvasContentManager(
                 // Use the public Instance property instead of reflection
                 var targetInstance = ext.Instance;
 
-                _log.LogInformation("Extension instance type: {Value}", targetInstance.GetType().Name);
+                _log.LogDebug("Extension instance type: {Value}", targetInstance.GetType().Name);
 
                 foreach (var (key, value) in ExtensionConfigOrder.For(targetInstance.GetType(), config))
                     try
@@ -90,13 +90,13 @@ public class CanvasContentManager(
                         {
                             // Fallback to SetProperty on the wrapper
                             ext.SetProperty(key, value);
-                            _log.LogInformation("Set {Key} = {Value} (via SetProperty)", key, value);
+                            _log.LogDebug("Set {Key} = {Value} (via SetProperty)", key, value);
                         }
                         else if (propertyInfo.CanWrite)
                         {
                             var convertedValue = ConvertParam(value, propertyInfo.PropertyType);
                             propertyInfo.SetValue(targetInstance, convertedValue);
-                            _log.LogInformation("Set {Key} = {ConvertedValue}", key, convertedValue);
+                            _log.LogDebug("Set {Key} = {ConvertedValue}", key, convertedValue);
                         }
                     }
                     catch (Exception ex)
@@ -153,7 +153,7 @@ public class CanvasContentManager(
             _canvasContents[canvasName] = content;
             TrackAudio(ext, true);
 
-            _log.LogInformation("Extension '{ExtensionDisplayName}' started on '{CanvasName}'", extensionDisplayName, canvasName);
+            _log.Log(rotating ? LogLevel.Debug : LogLevel.Information, "Extension '{ExtensionDisplayName}' started on '{CanvasName}'", extensionDisplayName, canvasName);
 
             return content;
         }
@@ -188,7 +188,7 @@ public class CanvasContentManager(
         var dynamicExt = content.ExtensionInstance as dynamic;
         object targetInstance = dynamicExt.Instance;
 
-        _log.LogInformation("Extension instance type: {Value}", targetInstance.GetType().Name);
+        _log.LogDebug("Extension instance type: {Value}", targetInstance.GetType().Name);
 
         foreach (var (key, value) in ExtensionConfigOrder.For(targetInstance.GetType(), config))
             try
@@ -382,13 +382,15 @@ public class CanvasContentManager(
     /// <summary>
     ///     Stops content on a specific canvas
     /// </summary>
-    public void StopContent(string canvasName)
+    public void StopContent(string canvasName) => StopContent(canvasName, LogLevel.Information);
+
+    private void StopContent(string canvasName, LogLevel level)
     {
         lock (_opLock)
         {
         if (!_canvasContents.TryGetValue(canvasName, out var content)) return; // Nothing to stop
 
-        _log.LogInformation("Stopping content on canvas '{CanvasName}'", canvasName);
+        _log.LogDebug("Stopping content on canvas '{CanvasName}'", canvasName);
 
         try
         {
@@ -400,7 +402,7 @@ public class CanvasContentManager(
                     // Stop extension
                     var stopMethod = content.ExtensionInstance.GetType().GetMethod("Stop");
                     stopMethod?.Invoke(content.ExtensionInstance, null);
-                    _log.LogInformation("Extension stopped");
+                    _log.LogDebug("Extension stopped");
                 }
                 catch (AggregateException aggEx)
                 {
@@ -433,7 +435,7 @@ public class CanvasContentManager(
                     if (content.ExtensionInstance is IDisposable disposable)
                     {
                         disposable.Dispose();
-                        _log.LogInformation("Extension disposed");
+                        _log.LogDebug("Extension disposed");
                     }
                 }
                 catch (Exception disposeEx)
@@ -447,7 +449,7 @@ public class CanvasContentManager(
             {
                 var canvas = _layoutManager.GetCanvas(canvasName);
                 canvas?.Clear();
-                _log.LogInformation("Canvas cleared");
+                _log.LogDebug("Canvas cleared");
             }
             catch (Exception clearEx)
             {
@@ -456,7 +458,7 @@ public class CanvasContentManager(
 
             _canvasContents.Remove(canvasName);
 
-            _log.LogInformation("✓ Content stopped on '{CanvasName}'", canvasName);
+            _log.Log(level, "✓ Content stopped on '{CanvasName}'", canvasName);
         }
         catch (Exception ex)
         {

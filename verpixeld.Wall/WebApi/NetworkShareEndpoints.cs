@@ -260,17 +260,3 @@ public static class NetworkShareEndpoints
         return path.Substring(0, lastSlash);
     }
 }
-
-/// <summary>
-///     Request model for creating/updating a network share
-/// </summary>
-public class NetworkShareRequest
-{
-    public string? Name { get; set; }
-    public string? Server { get; set; }
-    public string? SharePath { get; set; }
-    public string? Domain { get; set; }
-    public string? Username { get; set; }
-    public string? Password { get; set; }
-    public bool? IsDefault { get; set; }
-}

@@ -20,7 +20,7 @@
   </ItemGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.CognitiveServices.Speech" Version="1.53.1" />
-    <!-- SkiaSharp pinned to 3.116.1 to match CanvasManagement (3.119.x lacks Raspberry Pi native deps) -->
+    <!-- Newer than the 3.116.1 CanvasManagement is built against; this one is loaded for both. -->
     <PackageReference Include="SkiaSharp" Version="4.159.0" />
     <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
     <PackageReference Include="YouTubeMusicAPI" Version="3.1.0" />

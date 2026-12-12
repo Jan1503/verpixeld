@@ -116,14 +116,6 @@ public class NetworkShareService
     }
 
     /// <summary>
-    ///     Get the default share
-    /// </summary>
-    public NetworkShare? GetDefaultShare()
-    {
-        return _shares.FirstOrDefault(s => s.IsDefault) ?? _shares.FirstOrDefault();
-    }
-
-    /// <summary>
     ///     Build full SMB URL for a file on a share
     /// </summary>
     public string? BuildFileUrl(string shareId, string relativePath)

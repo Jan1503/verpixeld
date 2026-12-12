@@ -16,7 +16,7 @@ public interface ICanvasContentManager
     ///     Assigns a dynamic extension to a specific canvas
     /// </summary>
     CanvasContent AssignExtension(string canvasName, string extensionDisplayName,
-        Dictionary<string, object>? config = null);
+        Dictionary<string, object>? config = null, bool rotating = false);
 
     /// <summary>
     ///     Resizes/repositions a canvas, rebuilding any hosted extension at the new dimensions while
