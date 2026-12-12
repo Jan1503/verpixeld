@@ -443,6 +443,7 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 ### 🧲 Live Layer Editor
 
 - Drag, resize and reorder canvases directly over the live MJPEG preview
+- **Rotate** shows several items on one canvas in turn, with its own interval and fade or instant change. **Sync all canvases** makes every canvas of the layout switch at the same moment
 - **Duplicate** copies size, position (offset), appearance, extension config and rotation steps
 - Per-canvas **opacity**, **brightness**, **z-order**, **rename**, **hide**, **lock**, **aspect lock**, and **transparent background**
 - Arrow-key nudge (1 px / Shift+grid); Alt+Arrow when a game owns the arrows; Ctrl+Z undo

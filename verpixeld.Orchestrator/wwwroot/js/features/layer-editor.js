@@ -397,7 +397,8 @@ function wireStudio(panel) {
       'le-appear-commit': el => leCommitAppear(el.dataset.prop),
       'le-bits': el => layerEditorSetPanelBits(el.value),
       'le-transparent': el => layerEditorSetTransparent(el.checked),
-      'le-rotation': () => contentRotationSettings()
+      'le-rotation': () => contentRotationSettings(),
+      'le-rotation-sync': (el) => window.api.post('/api/rotations/sync?enabled=' + el.checked, {})
     },
     input: {
       'le-opacity': el => layerEditorSetOpacity(el.value),
@@ -760,7 +761,7 @@ function renderInspector() {
       interval: 12,
       transition: 'Fade',
       loop: true,
-      isRunning: false,
+      enabled: false,
       activeIndex: -1,
       single: layerEditor.contentMap[c.name] || null
     };
@@ -1642,7 +1643,8 @@ async function loadContentSection(name) {
     interval: data.intervalSeconds || 12,
     transition: data.transition || 'Fade',
     loop: data.loop !== false,
-    isRunning: !!data.isRunning,
+    enabled: !!data.enabled,   // not isRunning: while the Studio is open rotations are paused
+    sync: !!data.sync,
     activeIndex: (typeof data.activeIndex === 'number') ? data.activeIndex : -1,
     single: live
   };
@@ -1688,10 +1690,11 @@ function renderContentSection() {
   const rotating = steps.length > 1;
   const head = rotating
     ? `<div class="le-rotate-head">
-         <label class="le-check"><input type="checkbox" id="le-rot-enabled" ${s.isRunning ? 'checked' : ''} data-change="le-rotation"> Rotate</label>
-         <label class="le-sel-lbl">every <input type="number" id="le-rot-interval" min="2" max="3600" value="${s.interval}" style="width:54px" data-change="le-rotation">s</label>
-         <select id="le-rot-transition" data-change="le-rotation"><option value="Fade">Fade</option><option value="Instant">Instant</option></select>
+         <label class="le-check"><input type="checkbox" id="le-rot-enabled" ${s.enabled ? 'checked' : ''} data-change="le-rotation"> Rotate</label>
+         <label class="le-sel-lbl">every <input type="number" id="le-rot-interval" min="2" max="3600" value="${s.interval}" data-change="le-rotation">s</label>
+         <select id="le-rot-transition" title="Transition" data-change="le-rotation"><option value="Fade">Fade</option><option value="Instant">Instant</option></select>
          <label class="le-check"><input type="checkbox" id="le-rot-loop" ${s.loop ? 'checked' : ''} data-change="le-rotation"> Loop</label>
+         <label class="le-check" title="All canvases of this layout switch at the same moment. Each keeps its own interval; with different intervals they meet whenever both are due."><input type="checkbox" ${s.sync ? 'checked' : ''} data-change="le-rotation-sync"> Sync all canvases</label>
        </div>`
     : `<p class="le-hint">Add another item below to rotate this canvas.</p>`;
 
@@ -1948,7 +1951,7 @@ async function contentRotationSettings() {
   const loop = document.getElementById('le-rot-loop')?.checked !== false;
   await window.api.post('/api/canvas/' + encodeURIComponent(name) + '/rotation/settings',
     { enabled, intervalSeconds: Math.max(2, interval), transition, loop });
-  window.leContent.isRunning = enabled;
+  window.leContent.enabled = enabled;
 }
 
 // Toggle inline parameter editing for a content item (i = list index, or 0 for the single content).
@@ -2191,9 +2194,9 @@ function ensureLayerEditorStyles() {
   .le-add-row > button{flex:1;}
   .le-rotate-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;font-size:.75rem;}
   .le-rotate-head label{display:inline-flex;align-items:center;gap:5px;margin:0;}
-  .le-rotate-head input[type=number]{height:24px;box-sizing:border-box;}
+  .le-rotate-head input[type=number]{width:68px;height:24px;padding:0 4px 0 8px;box-sizing:border-box;}
   .le-rotate-head input[type=checkbox]{margin:0;}
-  .le-rotate-head select{font-size:.75rem;height:24px;box-sizing:border-box;}
+  .le-rotate-head select{width:auto;font-size:.75rem;height:24px;padding:0 24px 0 8px;background-position:right 8px center;box-sizing:border-box;}
   .le-params:not(:empty){border:1px solid #2a2a2a;border-radius:6px;padding:8px;margin:0 0 8px;background:rgba(0,0,0,.2);}
   .le-params-actions{margin-top:8px;display:flex;justify-content:flex-end;}
   .playlist-row.le-active{background:rgba(46,204,113,.14);}

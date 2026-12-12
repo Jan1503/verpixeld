@@ -281,6 +281,7 @@ POST /api/radio/stop
 POST /api/radio/titles
 POST /api/rotations/resume-all
 POST /api/rotations/suspend-all
+POST /api/rotations/sync
 POST /api/schedule/activate/{scheduleName}
 POST /api/schedule/save
 POST /api/schedule/{scheduleName}/set-default

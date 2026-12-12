@@ -250,6 +250,7 @@ public class CanvasRotationService
             var s = c.Steps[index];
             c.Steps.Insert(index + 1, new RotationStep
             {
+                Type = s.Type,
                 Extension = s.Extension,
                 Config = s.Config != null ? new Dictionary<string, object>(s.Config) : null
             });
@@ -388,6 +389,28 @@ public class CanvasRotationService
             Save();
             StopInternal(canvas);
             if (enabled && cfg.Steps.Count > 0 && CanvasIsLive(canvas)) StartInternal(canvas);
+            if (!enabled) _suspendedRunning.Remove(canvas);   // or closing the Studio would start it again
+        }
+    }
+
+    /// <summary>
+    ///     Makes all canvases of the display switch at the same moment, or lets each go its own way again. Intervals
+    ///     and the items on display stay; canvases with different intervals meet whenever both are due.
+    /// </summary>
+    public void SyncAll(bool sync)
+    {
+        lock (_lock)
+        {
+            foreach (var (canvas, cfg) in _configs)
+            {
+                if (cfg.Sync == sync || !CanvasIsLive(canvas)) continue;
+                cfg.Sync = sync;
+                if (!_timers.TryGetValue(canvas, out var timer)) continue;
+                timer.Stop();
+                Arm(timer, cfg);
+            }
+            Save();
+            _log.LogInformation("Rotations {State}", sync ? "switch together" : "switch on their own");
         }
     }
 
@@ -511,7 +534,7 @@ public class CanvasRotationService
     {
         if (!_configs.TryGetValue(canvas, out var cfg))
         {
-            cfg = new CanvasRotationConfig();
+            cfg = new CanvasRotationConfig { Sync = _configs.Any(c => c.Value.Sync && CanvasIsLive(c.Key)) };
             _configs[canvas] = cfg;
         }
 
@@ -531,13 +554,39 @@ public class CanvasRotationService
         }
         StopInternal(canvas);
         _index[canvas] = -1;
-        var timer = new Timer(Math.Max(2, cfg.IntervalSeconds) * 1000.0) { AutoReset = true };
-        timer.Elapsed += (_, _) => _ = AdvanceAsync(canvas, 1);
+        var timer = new Timer();
+        timer.Elapsed += (_, _) =>
+        {
+            lock (_lock)
+            {
+                if (_timers.GetValueOrDefault(canvas) != timer) return;   // stopped in the meantime
+                if (!timer.AutoReset) Arm(timer, cfg);
+            }
+            _ = AdvanceAsync(canvas, 1);
+        };
         _timers[canvas] = timer;
-        timer.Start();
+        Arm(timer, cfg);
         _log.LogInformation("'{Canvas}': {Steps} steps, {Interval}s, {Transition}", canvas, cfg.Steps.Count,
             cfg.IntervalSeconds, cfg.Transition);
         _ = Task.Run(() => AdvanceAsync(canvas, 1)); // show first step immediately
+    }
+
+    private static void Arm(Timer timer, CanvasRotationConfig cfg)
+    {
+        var interval = Math.Max(2, cfg.IntervalSeconds) * 1000L;
+        timer.AutoReset = !cfg.Sync;
+        timer.Interval = cfg.Sync ? UntilSyncedSwitch(interval, Environment.TickCount64) : interval;
+        timer.Start();
+    }
+
+    /// <summary>
+    ///     Milliseconds to the next multiple of the interval. Less than half an interval away counts as the one
+    ///     after: the timer may have fired a little early, and what has just come on should stay for a while.
+    /// </summary>
+    internal static long UntilSyncedSwitch(long interval, long now)
+    {
+        var left = interval - now % interval;
+        return left < interval / 2 ? left + interval : left;
     }
 
     private void StopInternal(string canvas)

@@ -22,6 +22,7 @@ public static class CanvasRotationEndpoints
                 enabled = cfg.Enabled,
                 intervalSeconds = cfg.IntervalSeconds,
                 loop = cfg.Loop,
+                sync = cfg.Sync,
                 transition = cfg.Transition.ToString(),
                 activeIndex = svc.GetActiveIndex(name),
                 steps = cfg.Steps.Select(s => new { type = s.Type, extension = s.Extension, detail = StepDetail(s) }).ToList()
@@ -148,6 +149,13 @@ public static class CanvasRotationEndpoints
         {
             svc.Next(name);
             return Results.Json(new ApiResponse<string>(true, "Advanced"));
+        });
+
+        // All canvases of the display switch at the same moment (or not any more); each keeps its interval.
+        app.MapPost("/api/rotations/sync", (bool enabled) =>
+        {
+            svc.SyncAll(enabled);
+            return Results.Json(new ApiResponse<string>(true, enabled ? "Rotations switch together" : "Rotations switch on their own"));
         });
 
         // Global suspend/resume for all per-canvas rotations (used while the Layout Editor is open).

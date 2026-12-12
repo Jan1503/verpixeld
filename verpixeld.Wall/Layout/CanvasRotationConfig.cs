@@ -32,5 +32,12 @@ public class CanvasRotationConfig
     public int IntervalSeconds { get; set; } = 12;
     public bool Loop { get; set; } = true;
     public CanvasTransition Transition { get; set; } = CanvasTransition.Fade;
+
+    /// <summary>
+    ///     Switch on multiples of the interval on the clock of the machine, so every synced canvas with the same
+    ///     interval switches at the same moment. Otherwise the interval counts from the start of this rotation.
+    /// </summary>
+    public bool Sync { get; set; }
+
     public List<RotationStep> Steps { get; set; } = new();
 }
