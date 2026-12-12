@@ -75,7 +75,7 @@ h1.logo-title {
   /* Base color - always visible */
   color: #00c8ff;
   /* Animated glow */
-  animation: logoGlow 2s ease-in-out infinite alternate;
+  animation: logoGlow 2s steps(20) infinite alternate;
 }
 
 /* Gradient text effect - only apply when supported */
@@ -95,7 +95,7 @@ h1.logo-title {
     -webkit-text-fill-color: transparent;
     background-clip: text;
     color: transparent;
-    animation: logoGradientFlow 4s ease infinite, logoGlow 2s ease-in-out infinite alternate;
+    animation: logoGradientFlow 4s steps(20) infinite, logoGlow 2s steps(20) infinite alternate;
   }
 }
 
@@ -131,27 +131,15 @@ h1.logo-title::before {
     -webkit-text-fill-color: transparent;
     background-clip: text;
     color: transparent;
-    animation: logoGradientFlow 4s ease infinite;
+    animation: logoGradientFlow 4s steps(20) infinite;
   }
 }
 
-/* Logo animations */
-@keyframes logoGradientFlow {
-  0%, 100% {
-    background-position: 0% 50%;
-  }
-  50% {
-    background-position: 100% 50%;
-  }
-}
-
-@keyframes logoGlow {
-  from {
-    filter: drop-shadow(0 0 15px rgba(0, 200, 255, 0.3)) drop-shadow(0 0 30px rgba(255, 0, 127, 0.2));
-  }
-  to {
-    filter: drop-shadow(0 0 25px rgba(0, 200, 255, 0.5)) drop-shadow(0 0 50px rgba(255, 0, 127, 0.3));
-  }
+/* Logo animations. In steps, ten pictures a second: smooth ones repaint the glow 60 times a second, for as long as
+   the page is open. Behind a dialog they stand still. */
+body:has(.modal-overlay:not(.static-modal)) h1.logo-title,
+body:has(.modal-overlay:not(.static-modal)) h1.logo-title::before {
+  animation-play-state: paused;
 }
 
 @keyframes logoGradientFlow {
