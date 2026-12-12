@@ -219,4 +219,60 @@ public sealed class OrchestratorTests : IAsyncLifetime
 
     [Fact]
     public void Every_route_is_still_there() => BaselineFile.Check("../Baseline/routes-orchestrator.txt", HostFixture.RoutesOf(_app));
+
+    /// <summary>
+    ///     A panel that knows nothing of walls changes from one to the other. What it is sent says which wall it
+    ///     shows (<c>VAPI</c>), the sound and the doorbell do not care.
+    /// </summary>
+    [Fact]
+    public async Task A_panel_changes_its_wall_without_knowing()
+    {
+        await using var panel = await FakePanel.StartAsync("127.0.0.2");
+        using (var page = new HttpRequestMessage(HttpMethod.Get, "/wall/hallway/"))
+        {
+            page.Headers.Host = "wall.example:5001";   // from here on panels can be told where their wall is
+            await _http.SendAsync(page);
+        }
+        await AllRun(2);
+        async Task<JsonNode> Post(string url) => (await (await _http.PostAsync(url, null)).Content.ReadFromJsonAsync<JsonNode>())!;
+        async Task Shows(string address, int from)
+        {
+            await Until(() => Task.FromResult(panel.Since(from).Any(p => p.Is("VAPI") && p.Text.Contains(address))), $"a message from {address}");
+        }
+        const string first = "http://wall.example:5001", second = "http://wall.example:5001/wall/hallway";
+
+        // added at a wall, as programs do that know only this way
+        var added = await Post("/api/audio/pixtone/panels?host=127.0.0.2");
+        Assert.True((bool)added["success"]!);
+        Assert.Equal(("living-room", false), ((string?)added["data"]![0]!["wall"], (bool)added["data"]![0]!["audio"]!));
+        await Shows(first, 0);
+        await Until(async () => (string?)(await Get("/api/panels"))["data"]![0]!["name"] == "Desk", "its name");
+        Assert.True((bool)(await Post("/api/audio/output?sinkName=pixtone:127.0.0.2"))["success"]!);
+
+        // by its name to the other wall; from the answer on the first one is silent
+        var moved = await Post("/api/panels/desk/wall?id=hallway");
+        var from = panel.Count;
+        Assert.Equal(("hallway", "living-room", "hallway", true), ((string?)moved["data"]![0]!["wall"], (string?)moved["data"]![0]!["soundWall"],
+            (string?)moved["data"]![0]!["shows"], (bool)moved["data"]![0]!["audio"]!));
+        await Shows(second, from);
+        await Task.Delay(1500);
+        Assert.DoesNotContain(panel.Since(from), p => p.Is("VAPI") && !p.Text.Contains(second));
+        Assert.Single(panel.Since(from).Where(p => p.Is("VPLY")).Select(p => p.Port).Distinct());
+
+        // the sound still is the first wall's
+        Assert.Contains("pixtone:127.0.0.2", await _http.GetStringAsync("/wall/living-room/api/audio/status"));
+        Assert.DoesNotContain("pixtone:127.0.0.2", await _http.GetStringAsync("/wall/hallway/api/audio/status"));
+        Assert.False((bool)(await Get("/wall/hallway/api/audio/pixtone/panels"))["data"]![0]!["audio"]!);
+
+        // the doorbell rings there even when no wall runs at all
+        Assert.Equal(HttpStatusCode.OK, (await _http.GetAsync("/wall/hallway/api/panel/home/alert")).StatusCode);
+        await _http.DeleteAsync("/api/walls/hallway");
+        await _http.DeleteAsync("/api/walls/living-room");
+        from = panel.Count;
+        Assert.True((bool)(await Post("/api/panel/home/alert/test?kind=ring"))["success"]!);
+        await Until(() => Task.FromResult(panel.Since(from).Any(p => p.Is("VALR") && p.Data[8] == 1)), "the doorbell");
+        Assert.DoesNotContain(panel.Since(from), p => p.Is("VPLY"));
+
+        Assert.False((bool)(await Post("/api/panels/nobody/wall?id=hallway"))["success"]!);
+    }
 }

@@ -27,6 +27,9 @@ public static class WallScope
     /// <summary>Where panels and people reach this wall from outside, e.g. https://host:5001/wall/hallway.</summary>
     public static string? Address => _shared.Address;
 
+    /// <summary>The panels this wall starts with; later ones come as <see cref="WallProcess.PanelsPath" />.</summary>
+    public static WallPanels FirstPanels => Start.Panels;
+
     /// <summary>The settings all walls have in common. Read them when they are needed, they can change at any time.</summary>
     public static SharedSettings Shared => _shared.Settings;
 
@@ -42,6 +45,7 @@ public static class WallScope
         if (!Directory.Exists(start.Root)) throw new ArgumentException($"There is no folder {start.Root}");
         ArgumentNullException.ThrowIfNull(start.HomeAssistant);
         ArgumentNullException.ThrowIfNull(start.Shared);
+        ArgumentNullException.ThrowIfNull(start.Panels);
         ArgumentException.ThrowIfNullOrEmpty(start.Secret);
         _shared = start.Shared;
         Install = new InstallPaths(start.Root);

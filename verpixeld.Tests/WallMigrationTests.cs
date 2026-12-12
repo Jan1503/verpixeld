@@ -3,7 +3,6 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Microsoft.Extensions.Configuration;
 using verpixeld.Configuration;
-using verpixeld.MediaPlayer.Audio;
 using verpixeld.Orchestrator;
 
 namespace verpixeld.Tests;
@@ -109,7 +108,7 @@ public sealed class WallMigrationTests : IDisposable
         var network = new ConfigurationBuilder().AddJsonFile(InWall("living-room", "Config/appsettings.json")).Build()
             .GetSection("Network").Get<NetworkOptions>()!;
         Assert.Equal(["10.0.0.1", "10.0.0.2"], network.StreamTargets().Select(t => t.Host));
-        Assert.Equal("kitchen", Assert.Single(s["PixTone"].Deserialize<PixToneOutputService.PixToneOptions>()!.Panels!).Name);
+        Assert.Equal("kitchen", (string?)Assert.Single(s["PixTone"]!["Panels"]!.AsArray())!["Name"]);
     }
 
     [Fact]

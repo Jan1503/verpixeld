@@ -49,7 +49,7 @@ public sealed class WallStoreTests : IDisposable
         Assert.Null(json["HomeAssistant"]!["Token"]);   // the same for all walls, see SharedStore
         Assert.Null(json["HomeAssistant"]!["Enabled"]);
         Assert.False((bool)json["HomeAssistant"]!["Toast"]!["Enabled"]!);
-        Assert.Null(json["PixTone"]!["Panels"]);
+        Assert.Null(json["PixTone"]);
         Assert.Null(json["Sound"]);
 
         // it reads back as the options the wall uses

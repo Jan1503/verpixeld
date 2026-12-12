@@ -13,7 +13,7 @@ public static class WallEndpoints
 {
     public sealed record WallRequest(string? Name, string? Host);
 
-    public static void MapWallEndpoints(this WebApplication app, WallStore store, WallProcesses processes)
+    public static void MapWallEndpoints(this WebApplication app, WallStore store, WallProcesses processes, PanelStore panels, PanelLender lender)
     {
         var log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(WallEndpoints));
 
@@ -44,7 +44,8 @@ public static class WallEndpoints
             }
 
             var sound = panel != null && await AudioDiscovery.QueryStatusAsync(panel.Host) != null;
-            var wall = store.Add(body.Name ?? "", panel, sound);
+            var wall = store.Add(body.Name ?? "", panel);
+            if (sound) panels.Add(panel!.Host, wall.Id, sound: true);   // a receiver with a sound card
             processes.Start(wall);
             log.LogInformation("added '{Name}' ({Id})", wall.Name, wall.Id);
             return ApiResponse.Ok(new { id = wall.Id, name = wall.Name });
@@ -76,8 +77,10 @@ public static class WallEndpoints
             if (store.Find(id) == null) throw new KeyNotFoundException($"No wall '{id}'.");
             await processes.StopAsync(id);
             var kept = store.Remove(id);
+            panels.Forget(id, store.Default?.Id);
             log.LogInformation("removed '{Id}', its files are in {Folder}", id, kept);
             await processes.ShareAsync();   // another one may be the default now
+            await lender.ApplyAsync();
             return ApiResponse.Ok(new { kept });
         }));
 

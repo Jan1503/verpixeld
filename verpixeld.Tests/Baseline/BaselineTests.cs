@@ -34,7 +34,8 @@ public sealed class BaselineTests(HostFixture host)
         void OnChange(string id, string? was, string now) { lock (changes) changes.Add((id, was, now)); }
         HomeAssistantBridge.Notification += OnNote;
         ha.StateChanged += OnChange;
-        board.Select("127.0.0.1");   // the audio device is only there with an audio panel
+        // the audio device is only there with an audio panel
+        using var lending = new Timer(_ => board.Lend(WallPanels.None with { Panels = [new WallPanel("127.0.0.1", true, true)] }), null, 0, 1000);
         try
         {
             ha.Apply(new HomeAssistantOptions { Enabled = true, BaseUrl = fake.Url, Token = FakeHomeAssistant.Token });
@@ -81,7 +82,8 @@ public sealed class BaselineTests(HostFixture host)
         }
         finally
         {
-            board.RemovePanel("127.0.0.1");
+            await lending.DisposeAsync();
+            board.Lend(WallPanels.None);
             HomeAssistantBridge.Notification -= OnNote;
             ha.StateChanged -= OnChange;
             ha.Apply(new HomeAssistantOptions { Enabled = false, BaseUrl = fake.Url });

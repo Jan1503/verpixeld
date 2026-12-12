@@ -124,7 +124,7 @@ Everything is in `/home/pi/verpixeld/`:
 | Path | Purpose |
 |------|---------|
 | `appsettings.json` | Web server. Output, matrix and Home Assistant are taken from here at the very first start only, then they are in the settings of the wall |
-| `Config/` | `orchestrator.json`: the list of walls; `shared.json`: Home Assistant and AI access, network shares and radio stations of all walls; `.share_key`: the key of the share passwords. Other files here are from before 2026-12-12 and no longer used |
+| `Config/` | `orchestrator.json`: the list of walls; `shared.json`: Home Assistant and AI access, network shares and radio stations of all walls; `panels.json`: the audio panels; `panel_home.json`: favorites and door on them; `.share_key`: the key of the share passwords. Other files here are from before 2026-12-12 and no longer used |
 | `Data/Walls/<id>/` | Everything of one wall: `Config/` with its settings, `Data/` with layouts, schedules, favorites, history, gallery |
 | `Media/` | Local videos, music and sounds |
 | `Extensions/`, `Filters/`, `Fonts/` | Plugins and bitmap fonts |

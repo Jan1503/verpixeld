@@ -21,6 +21,7 @@ public static class OrchestratorApp
 
         var walls = new WallStore(paths);
         var shared = SharedMigration.Run(paths, walls, line => Console.WriteLine($"[SHARED] {line}"));
+        var panels = PanelMigration.Run(paths, walls, line => Console.WriteLine($"[PANELS] {line}"));
 
         var saved = Path.Combine(paths.Config, "appsettings.json");
         var builder = HostSetup.CreateBuilder("verpixeld");
@@ -42,13 +43,32 @@ public static class OrchestratorApp
 
         builder.Services.AddSingleton(walls);
         builder.Services.AddSingleton(shared);
+        builder.Services.AddSingleton(panels);
+        builder.Services.AddSingleton(TimeProvider.System);
+        builder.Services.AddSingleton<IPanelWalls>(sp => sp.GetRequiredService<WallProcesses>());
+        builder.Services.AddSingleton<PanelLender>();
+        builder.Services.AddSingleton<PanelWatch>();
+        builder.Services.AddSingleton(sp =>
+        {
+            var access = new HomeAssistantOptions();
+            access.Use(shared.Current.HomeAssistant);
+            return new HomeAssistantService(access, [], sp.GetRequiredService<ILogger<HomeAssistantService>>());
+        });
+        builder.Services.AddSingleton(sp => new PanelHomeService(sp.GetRequiredService<HomeAssistantService>(),
+            PanelMigration.HomeFile(paths), sp.GetRequiredService<ILogger<PanelHomeService>>()));
+        builder.Services.AddSingleton(sp => new PanelAlerts(panels, sp.GetRequiredService<PanelHomeService>(),
+            sp.GetRequiredService<PanelWatch>().ReportOf, sp.GetRequiredService<ILogger<PanelAlerts>>()));
         builder.Services.AddSingleton(sp => new WallProcesses(sp.GetRequiredService<WallStore>(), shared, paths,
             wallProgram, logService, sp.GetRequiredService<ILogger<WallProcesses>>()));
 
         var app = builder.Build();
         var store = app.Services.GetRequiredService<WallStore>();
         var processes = app.Services.GetRequiredService<WallProcesses>();
+        var lender = app.Services.GetRequiredService<PanelLender>();
+        var watch = app.Services.GetRequiredService<PanelWatch>();
+        processes.PanelsFor = lender.ForStart;
         app.Lifetime.ApplicationStarted.Register(processes.StartAll);
+        RunPanels(app, shared, lender, watch);
         app.Lifetime.ApplicationStopping.Register(processes.Dispose);
 
         app.UseErrorAnswers(verbose);
@@ -64,8 +84,35 @@ public static class OrchestratorApp
         app.MapCertificateEndpoints(certificates, new SettingsFile(
             InstallPaths.RunningInContainer() ? saved : Path.Combine(appDir, "appsettings.json")));
         app.MapSharedEndpoints(shared, processes);
-        app.MapWallEndpoints(store, processes);
+        app.MapPanelEndpoints(panels, lender, watch, store, processes);
+        app.MapPanelHomeEndpoints();
+        app.MapWallEndpoints(store, processes, panels, lender);
         return app;
+    }
+
+    /// <summary>What belongs to the panels of all walls: who has them, where they are, and the alarms.</summary>
+    private static void RunPanels(WebApplication app, SharedStore shared, PanelLender lender, PanelWatch watch)
+    {
+        var alerts = app.Services.GetRequiredService<PanelAlerts>();
+        var ha = app.Services.GetRequiredService<HomeAssistantService>();
+        var one = new Lock();
+        shared.Changed += () => Task.Run(() =>
+        {
+            lock (one)
+            {
+                var next = ha.Snapshot();
+                if (next.Use(shared.Current.HomeAssistant)) ha.Apply(next);
+            }
+        });
+        var stopping = app.Lifetime.ApplicationStopping;
+        app.Lifetime.ApplicationStarted.Register(() =>
+        {
+            ha.Start();
+            _ = Task.Run(() => lender.RunAsync(stopping));
+            _ = Task.Run(() => watch.RunAsync(stopping));
+            _ = Task.Run(() => alerts.RunAsync(stopping));
+        });
+        stopping.Register(ha.Stop);
     }
 
     private static void Listen(KestrelServerOptions options, IPAddress address, WebServerOptions server, X509Certificate2? certificate)

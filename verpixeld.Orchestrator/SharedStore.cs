@@ -26,6 +26,9 @@ public sealed class SharedStore
 
     public SharedSettings Current => _current;
 
+    /// <summary><see cref="Current" /> is another one now.</summary>
+    public event Action? Changed;
+
     public void SetHomeAssistant(HaAccess access) => Change(s => s with { HomeAssistant = access });
 
     public void SetAi(Func<AiAccess, AiAccess> change) => Change(s => s with { Ai = change(s.Ai) });
@@ -191,8 +194,9 @@ public sealed class SharedStore
             if (next == _current) return false;
             Write(next);   // first: what could not be saved must not count
             _current = next;
-            return true;
         }
+        Changed?.Invoke();
+        return true;
     }
 
     /// <summary>A damaged file stops the start, as with the list of walls: the next change would overwrite it.</summary>

@@ -10,5 +10,5 @@ internal static class TestWall
 
     [ModuleInitializer]
     internal static void Use() => WallScope.Use(new WallStart("test", "Test", 5000, AppContext.BaseDirectory,
-        HaNames.Original, true, Secret, new WallShared(null, SharedSettings.Empty)));
+        HaNames.Original, true, Secret, new WallShared(null, SharedSettings.Empty), WallPanels.None));
 }

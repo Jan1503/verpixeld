@@ -163,6 +163,15 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-12 — A panel can change its wall
+
+- **Panels belong to the house, not to a wall.** With several walls, Settings → Panels has two choices per panel: "Shows" is the wall it displays and controls, "Sound" the wall whose sound it plays. One does not need the other, so the music goes on where it was while a panel looks after another wall. No new firmware is needed. With a single wall nothing changes.
+- If the wall a panel shows is down for more than 15 seconds, the default wall stands in until it is back.
+- **Doorbell and smoke alarm reach every panel with a full screen**, whichever wall it shows and even if no wall runs. Rooms, favorites and door settings are the same on all panels.
+- A change of the sound panels takes effect while something plays, no longer with the next track.
+- The first start collects the panel lists of all walls in `Config/panels.json` and the door settings in `Config/panel_home.json`. The old files are only read.
+- For programs: `GET /api/panels`, `POST /api/panels/{name or address}/wall?id=`, `POST /api/panels/{name or address}/sound?id=` (no id: silent). The older `/api/audio/pixtone/panels` still answers.
+
 ### 2026-12-12 — All walls are equal
 
 There is no first or main wall any more. verpixeld is an orchestrator that drives no wall itself, and any number of wall processes that know nothing of each other. The new overview page (`/walls`) shows all of them with a live picture, adds, renames, restarts and removes them, and has what belongs to no wall: the HTTPS certificate, the restart of the machine or container, and a log of everything. With a single wall, opening verpixeld still takes you straight to its page.
@@ -197,7 +206,7 @@ Labels and values that are too wide for their tile now get a narrower bitmap fon
 
 ### 2026-12-11 — Panels have their own settings section
 
-Settings → Panels shows every audio panel as a card: what it is, its screen, address, Wi-Fi or cable with the signal, uptime, delay and firmware. "Sound here" and "Dim with wall" are on the card; the width of the wall picture is under Advanced and automatic by default. Settings → Audio keeps the host's own outputs and the panels' common volume. A panel counts as online when `/status` answers or any datagram of it arrived (`VALV`, once a second), so a busy Wi-Fi no longer shows it offline.
+Settings → Panels shows every audio panel as a card: what it is, its screen, address, Wi-Fi or cable with the signal, uptime, delay and firmware. "Sound here" (with several walls: "Shows" and "Sound") and "Dim with wall" are on the card; the width of the wall picture is under Advanced and automatic by default. Settings → Audio keeps the host's own outputs and the panels' common volume. A panel counts as online when `/status` answers or any datagram of it arrived (`VALV`, once a second), so a busy Wi-Fi no longer shows it offline.
 
 ### 2026-12-07 — Home, doorbell and smoke alarms on the panels
 
@@ -669,7 +678,7 @@ Two programs lie in one folder:
 
 | Program | What it does |
 |---------|--------------|
-| **Orchestrator** (`verpixeld.dll`, the one you start) | Web page, HTTPS and certificate, list of walls (`Config/orchestrator.json`), settings all walls have in common (`Config/shared.json`: Home Assistant and AI access, network shares, radio stations), start and supervision of their processes, and the way to them: `/wall/<id>/…` goes to that wall, everything that names none to the default wall. It has no canvas, no output and no player |
+| **Orchestrator** (`verpixeld.dll`, the one you start) | Web page, HTTPS and certificate, list of walls (`Config/orchestrator.json`), settings all walls have in common (`Config/shared.json`: Home Assistant and AI access, network shares, radio stations), the audio panels and which wall has them (`Config/panels.json`), rooms, doorbell and smoke alarm on them (`Config/panel_home.json`), start and supervision of their processes, and the way to them: `/wall/<id>/…` goes to that wall, everything that names none to the default wall. It has no canvas, no output and no player |
 | **Wall** (`verpixeld.Wall.dll`, one process per wall) | Everything below. It listens on the machine itself only, reads and writes `Data/Walls/<id>/`, and knows no other wall |
 
 ```mermaid

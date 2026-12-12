@@ -14,7 +14,7 @@ public sealed class WallStore
 {
     private static readonly JsonSerializerOptions Json = new() { WriteIndented = true };
 
-    // Settings a new wall takes over from the default one. The others belong to that wall, its panels and speakers,
+    // Settings a new wall takes over from the default one. The others belong to that wall, its LED panels,
     // or to all walls (SharedStore).
     private static readonly string[] CopiedSections = ["ImageCorrection", "HomeAssistant"];
 
@@ -75,10 +75,9 @@ public sealed class WallStore
 
     /// <summary>
     ///     Sets up a wall: a folder with some settings taken from the default wall, output to
-    ///     <paramref name="panel" />. Without a panel it starts as a simulation. With <paramref name="sound" /> the
-    ///     panel also plays the wall's sound (a receiver with a sound card).
+    ///     <paramref name="panel" />. Without a panel it starts as a simulation.
     /// </summary>
-    public Wall Add(string name, PanelAnnouncement? panel, bool sound = false)
+    public Wall Add(string name, PanelAnnouncement? panel)
     {
         name = CleanName(name);
         lock (_gate)
@@ -93,7 +92,7 @@ public sealed class WallStore
             JsonObject template = [];
             if (like != null)
                 template = new SettingsFile(Path.Combine(like, "Config", "appsettings.json")).Load() as JsonObject ?? [];
-            File.WriteAllText(Path.Combine(config, "appsettings.json"), InitialSettings(template, panel, sound).ToJsonString(Json));
+            File.WriteAllText(Path.Combine(config, "appsettings.json"), InitialSettings(template, panel).ToJsonString(Json));
             WallFolderRights.Apply(_paths, FolderOf(id));
 
             var added = new Wall(id, name, HaNames.For(id), LocalOutputs: _list.Walls.TrueForAll(w => !w.LocalOutputs));
@@ -136,7 +135,7 @@ public sealed class WallStore
         }
     }
 
-    internal static JsonObject InitialSettings(JsonObject template, PanelAnnouncement? panel, bool sound = false)
+    internal static JsonObject InitialSettings(JsonObject template, PanelAnnouncement? panel)
     {
         var root = new JsonObject();
         foreach (var name in CopiedSections)
@@ -177,14 +176,6 @@ public sealed class WallStore
                 ["X"] = 0, ["Y"] = 0, ["Width"] = width, ["Height"] = height, ["Rgb"] = panel.Rgb
             });
         root["Network"] = network;
-        root["PixTone"] = sound && panel != null
-            ? new JsonObject
-            {
-                ["Host"] = panel.Host,
-                ["Selected"] = true,
-                ["Panels"] = new JsonArray(new JsonObject { ["Host"] = panel.Host, ["Enabled"] = true, ["Audio"] = true })
-            }
-            : new JsonObject { ["Selected"] = false };
         return root;
     }
 

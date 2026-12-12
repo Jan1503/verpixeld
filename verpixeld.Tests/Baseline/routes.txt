@@ -2,7 +2,6 @@ DELETE /api/ai/gallery/{filename}
 DELETE /api/ai/history
 DELETE /api/alarms/{id}
 DELETE /api/audio/bluetooth/device/{address}
-DELETE /api/audio/pixtone/panels/{host}
 DELETE /api/canvas/{canvasName}/effects/{index:int}
 DELETE /api/drawings
 DELETE /api/drawings/{id}
@@ -33,7 +32,6 @@ GET /api/audio/bluetooth/discovered
 GET /api/audio/events
 GET /api/audio/output
 GET /api/audio/outputs
-GET /api/audio/pixtone/panels
 GET /api/audio/status
 GET /api/brightness/canvas/{canvasName}
 GET /api/brightness/canvases
@@ -98,13 +96,6 @@ GET /api/nightmode/config
 GET /api/nightmode/status
 GET /api/nowplaying
 GET /api/nowplaying/art
-GET /api/panel/home
-GET /api/panel/home/alert
-GET /api/panel/home/area
-GET /api/panel/home/cameras
-GET /api/panel/home/detectors
-GET /api/panel/home/door
-GET /api/panel/home/door.jpg
 GET /api/playlist
 GET /api/preview/frame
 GET /api/preview/status
@@ -156,11 +147,6 @@ POST /api/audio/bluetooth/power
 POST /api/audio/bluetooth/scan
 POST /api/audio/mute/toggle
 POST /api/audio/output
-POST /api/audio/pixtone/panels
-POST /api/audio/pixtone/panels/{host}
-POST /api/audio/pixtone/preview
-POST /api/audio/pixtone/preview-fill
-POST /api/audio/pixtone/preview-fps
 POST /api/audio/pixtone/scan
 POST /api/audio/vap1/scan
 POST /api/audio/volume
@@ -259,12 +245,6 @@ POST /api/network/shares/{id}/test
 POST /api/nightmode/config
 POST /api/nightmode/force-update
 POST /api/nowplaying
-POST /api/panel/home/act
-POST /api/panel/home/alert/dismiss
-POST /api/panel/home/alert/test
-POST /api/panel/home/door/open
-POST /api/panel/home/door/settings
-POST /api/panel/home/fav
 POST /api/playlist/configure
 POST /api/playlist/next
 POST /api/playlist/previous

@@ -59,10 +59,10 @@ public static class SharedMigration
     {
         var config = Path.Combine(folder, "Config");
         var key = SharePasswords.Open(Path.Combine(config, ".share_key"));
-        var ha = Read<Settings>(Path.Combine(config, "appsettings.json"))?.HomeAssistant;
-        var ai = Read<AiAccess>(Path.Combine(config, "ai.json"));
-        var shares = Read<List<OldShare>>(Path.Combine(config, "network_shares.json")) ?? [];
-        var stations = Read<OldStations>(Path.Combine(folder, "Data", "radio_stations.json"))?.Stations ?? [];
+        var ha = Read<Settings>(wall.Name, Path.Combine(config, "appsettings.json"), log)?.HomeAssistant;
+        var ai = Read<AiAccess>(wall.Name, Path.Combine(config, "ai.json"), log);
+        var shares = Read<List<OldShare>>(wall.Name, Path.Combine(config, "network_shares.json"), log) ?? [];
+        var stations = Read<OldStations>(wall.Name, Path.Combine(folder, "Data", "radio_stations.json"), log)?.Stations ?? [];
         return new Copy(wall.Name,
             ha == null ? null : new HaAccess(ha.Enabled, ha.BaseUrl ?? SharedSettings.Empty.HomeAssistant.BaseUrl, ha.Token ?? ""),
             ai == null ? null : Complete(ai),
@@ -78,19 +78,20 @@ public static class SharedMigration
             return new NetworkShare(s.Id!, s.Name ?? "", s.Server ?? "", s.SharePath ?? "", s.Domain, s.Username, password,
                 s.IsDefault, s.CreatedAt);
         }
+    }
 
-        T? Read<T>(string file) where T : class
+    /// <summary>Null when there is no such file or it is damaged.</summary>
+    internal static T? Read<T>(string wall, string file, Action<string> log) where T : class
+    {
+        if (!File.Exists(file)) return null;
+        try
         {
-            if (!File.Exists(file)) return null;
-            try
-            {
-                return JsonSerializer.Deserialize<T>(File.ReadAllText(file), Json);
-            }
-            catch (JsonException)
-            {
-                log($"'{wall.Name}': {Path.GetFileName(file)} cannot be read, skipped");
-                return null;
-            }
+            return JsonSerializer.Deserialize<T>(File.ReadAllText(file), Json);
+        }
+        catch (JsonException)
+        {
+            log($"'{wall}': {Path.GetFileName(file)} cannot be read, skipped");
+            return null;
         }
     }
 

@@ -35,7 +35,6 @@ public static class EndpointMap
         app.MapPreviewEndpoints();
         app.MapNowPlayingEndpoints();
         app.MapHomeAssistantEndpoints();
-        app.MapPanelHomeEndpoints();
         app.MapGeoEndpoints();
         app.MapPlaylistEndpoints();
         app.MapCanvasRotationEndpoints();

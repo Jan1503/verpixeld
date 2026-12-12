@@ -122,13 +122,11 @@ public class VideoPlayer : IDisposable
 
     public void SetBoardCover(string? source)
     {
-        if (!_vap1.IsSelected) return;
         _vap1.ShowCover(source);
     }
 
     private void PublishBoardTitle()
     {
-        if (!_vap1.IsSelected) return;
         _vap1.SetTrackTitle(BoardTitle());
     }
     public double Fps { get; private set; } = 30;

@@ -8,9 +8,10 @@ using PixTone;
 namespace verpixeld.MediaPlayer.Audio;
 
 /// <summary>
-///     The audio panels (<see cref="AudioPanel" />): every enabled one gets the play state, lists, title,
-///     cover, clock and wall picture, and its keys control verpixeld; the ones marked for audio play the
-///     sound, all from one schedule. FFmpeg stays here; packets go out through <see cref="PixToneSender"/>.
+///     The audio panels the orchestrator lends to this wall (<see cref="WallPanels" />): those it controls get the
+///     play state, lists, title, cover, clock and wall picture, and their keys work here; those with sound play the
+///     wall's sound, all from one schedule. One does not need the other. FFmpeg stays here; packets go out through
+///     <see cref="PixToneSender"/>.
 /// </summary>
 [LogTag("PIXTONE")]
 public sealed class PixToneOutputService
@@ -25,9 +26,16 @@ public sealed class PixToneOutputService
     /// <summary>The panels with their connection state. Replaced as a whole on every change.</summary>
     private volatile PanelLink[] _links = [];
 
-    public bool WallPreview { get; private set; }
-    public int PreviewFps { get; private set; } = 20;
-    public bool PreviewFill { get; private set; }
+    private volatile PanelPicture _picture = WallPanels.None.Picture;
+    private long _lentAt = long.MinValue / 2;
+
+    private bool LeaseOver => Environment.TickCount64 - Interlocked.Read(ref _lentAt) > WallPanels.Lease.TotalMilliseconds;
+
+    /// <summary>The panels that show this wall.</summary>
+    private IEnumerable<PanelLink> Controlled => LeaseOver ? [] : _links.Where(l => l.Panel.Control);
+
+    private bool WallPreview => _picture.On;
+    private int PreviewFps => Math.Clamp(_picture.Fps, 1, 30);
 
     private readonly object _snapGate = new();
     private readonly byte[] _encode = new byte[PixToneProtocol.PreviewWidthMax * PixToneProtocol.PreviewHeightMax * 2];
@@ -57,9 +65,9 @@ public sealed class PixToneOutputService
     }
 
     /// <summary>One panel and its sockets. The settings part is replaced, never changed in place.</summary>
-    private sealed class PanelLink(AudioPanel panel)
+    private sealed class PanelLink(WallPanel panel)
     {
-        public AudioPanel Panel = panel;
+        public volatile WallPanel Panel = panel;
         public string Host => Panel.Host;
         public PixToneSender? Sender;
         public PixToneSender? PicSender;
@@ -95,13 +103,14 @@ public sealed class PixToneOutputService
         /// <summary>The board's own latency ("lat" in /status), 0 while unknown.</summary>
         public int LatencyMs;
         public string Name = "";
+        public string ReportedHost = "";
         public string Version = "";
         public string Board = "";
         public string Link = "";
         public int Rssi;
         public int WebPort = PixToneProtocol.WebPort;
 
-        /// <summary>What the board is, from /status: see <see cref="AudioPanelStatus" />.</summary>
+        /// <summary>What the board is, from /status: see <see cref="PanelReport" />.</summary>
         public string Type =>
             Screen < 2 ? "speaker"
             : Board == "p4" ? "p4"
@@ -111,7 +120,7 @@ public sealed class PixToneOutputService
             : "panel";
 
         /// <summary>The RGB565 picture width in use: the setting, or what fits the board.</summary>
-        public int Width => Panel.PreviewWidth > 0 ? AudioPanel.NormalizeWidth(Panel.PreviewWidth)
+        public int Width => Panel.PreviewWidth > 0 ? PanelWidths.Normalize(Panel.PreviewWidth)
             : Type == "rp28" ? 160 : 480;
         public (int Volume, bool Muted)? Reported;
         /// <summary>
@@ -136,7 +145,10 @@ public sealed class PixToneOutputService
     public PixToneOutputService(ILogger<PixToneOutputService> log)
     {
         _log = log;
-        Load();
+        var saved = AppSettingsStore.Get<PixToneOptions>("PixTone");
+        Volume = Math.Clamp(saved.Volume, 0, 100);
+        Muted = saved.Muted;
+        Lend(Walls.WallScope.FirstPanels);
         _ = Task.Run(FeedPanels);
         _ = Task.Run(WatchPanels);
     }
@@ -156,8 +168,8 @@ public sealed class PixToneOutputService
     /// <summary>The panel lists (<c>VLST</c>), asked for about once a second and sent to every panel.</summary>
     public Func<IEnumerable<byte[]>>? PanelPackets { get; set; }
 
-    /// <summary>The alert datagram (<c>VALR</c>) for full panels, asked for about once a second.</summary>
-    public Func<byte[]?>? PanelAlert { get; set; }
+    /// <summary>A panel began to show this wall and knows nothing about it yet.</summary>
+    public event Action? PanelsTaken;
 
     /// <summary>The settings datagram (<c>VSET</c>) for a panel that does or does not dim with the wall.</summary>
     public Func<bool, byte[]>? PanelSettings { get; set; }
@@ -174,6 +186,7 @@ public sealed class PixToneOutputService
     // out again when its uptime drops or it comes back after being unreachable.
     private string? _shownTitle;
     private byte[]? _shownCover;
+    private string? _coverSource;
     private DateTime _nextTitle = DateTime.MinValue;
 
     private float[]? _bands;
@@ -197,7 +210,16 @@ public sealed class PixToneOutputService
     private DateTime _localVolumeAt = DateTime.MinValue;
 
     /// <summary>The main audio board: the first panel that plays the sound.</summary>
-    private PanelLink? Primary => _links.FirstOrDefault(l => l.Panel is { Enabled: true, Audio: true });
+    private PanelLink? Primary => _links.FirstOrDefault(l => l.Panel.Sound);
+
+    /// <summary>At least one panel shows this wall.</summary>
+    public bool HasPanels => Controlled.Any();
+
+    /// <summary>The media player or the radio is on, wherever it is heard.</summary>
+    public bool MediaRuns => IsStreaming || ReadPlayState().State != PlayState.Stopped;
+
+    /// <summary>The main audio board shows this wall too; only then its spectrum arrives here.</summary>
+    public bool HearsSpectrum => !LeaseOver && Primary is { Online: true, Panel.Control: true };
 
     /// <summary>The sound goes to at least one panel.</summary>
     public bool IsSelected => Primary != null;
@@ -210,7 +232,7 @@ public sealed class PixToneOutputService
 
     /// <summary>Addresses of all panels that play the sound, the main board first.</summary>
     public IReadOnlyList<string> AudioHosts =>
-        _links.Where(l => l.Panel is { Enabled: true, Audio: true }).Select(l => l.Host).ToList();
+        _links.Where(l => l.Panel.Sound).Select(l => l.Host).ToList();
 
     public int Volume { get; private set; } = 70;
     public bool Muted { get; private set; }
@@ -220,21 +242,68 @@ public sealed class PixToneOutputService
         get { lock (_gate) return _seen.ToList(); }
     }
 
-    public IReadOnlyList<AudioPanelStatus> Panels
+    public IReadOnlyList<PanelReport> Panels
     {
         get
         {
             var primary = Primary;
             var now = DateTime.UtcNow;
-            return _links.Select(l => new AudioPanelStatus(l.Host, l.Panel.Enabled, l.Panel.Audio,
-                l.Panel.PreviewWidth, l.Panel.FollowsWall, l.Online,
-                string.IsNullOrWhiteSpace(l.Name) ? l.Panel.Name : l.Name, l.Version,
+            return _links.Select(l => new PanelReport(l.Host, l.ReportedHost, l.Online, l.Name, l.Version,
                 ReferenceEquals(l, primary), l.Type, l.Screen, l.Jpeg, l.Width, l.Link, l.Rssi, l.LastUptime,
                 l.LatencyMs, l.WebPort,
                 l.LastAlive == DateTime.MinValue ? null : (int)Math.Min(int.MaxValue, (now - l.LastAlive).TotalSeconds)))
                 .ToList();
         }
     }
+
+    /// <summary>
+    ///     The panels this wall has from now on, from the orchestrator. When it returns, nothing is sent any more to
+    ///     those it no longer has, so they can go to another wall.
+    /// </summary>
+    public void Lend(WallPanels lent)
+    {
+        List<PanelLink> taken = [], heard = [];
+        bool soundChanged;
+        lock (_gate)
+        {
+            Interlocked.Exchange(ref _lentAt, Environment.TickCount64);
+            _picture = lent.Picture;
+            var before = _links;
+            if (before.Select(l => l.Panel).SequenceEqual(lent.Panels)) return;
+            var sound = AudioHosts;
+            _links = lent.Panels.Select(p =>
+            {
+                var link = before.FirstOrDefault(l => l.Host == p.Host);
+                var was = link?.Panel;
+                if (link == null) link = new PanelLink(p);
+                else link.Panel = p;
+                if (p.Control && was is not { Control: true }) taken.Add(link);
+                if (p.Sound && was is not { Sound: true })
+                {
+                    link.Reported = null;
+                    heard.Add(link);
+                }
+                return link;
+            }).ToArray();
+            // Sockets of panels that are gone must not send what is on its way right now.
+            foreach (var link in before.Where(l => !_links.Contains(l) || !l.Panel.Control)) link.Close();
+            soundChanged = !sound.SequenceEqual(AudioHosts);
+            if (soundChanged) _liveSender?.SetTargets(AudioHosts);
+        }
+        _log.LogInformation("Panels: {Panels}", lent.Panels.Count == 0 ? "none" : string.Join(", ", lent.Panels.Select(Describe)));
+        if (soundChanged && IsStreaming) foreach (var link in heard) PushVolume(link.Host);
+        foreach (var link in taken) _ = Task.Run(() => ResendShownAsync(link, true));
+        if (taken.Count > 0) PanelsTaken?.Invoke();
+        KickPanel();
+    }
+
+    private static string Describe(WallPanel p) => $"{p.Host} ({(p.Control, p.Sound) switch
+    {
+        (true, true) => "shows this wall, plays its sound",
+        (true, false) => "shows this wall",
+        (false, true) => "plays the sound",
+        _ => "nothing"
+    }})";
 
     /// <summary>
     ///     A sender for the sound: to the main board, mirrored to every other audio panel. Null when no
@@ -252,126 +321,6 @@ public sealed class PixToneOutputService
                 sender.SetRedundant(host, link.RedundantDelayMs);
         return sender;
     }
-
-    private static string CheckHost(string host)
-    {
-        host = (host ?? "").Trim();
-        if (!System.Net.IPAddress.TryParse(host, out var ip) ||
-            ip.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork)
-            throw new ArgumentException("IPv4 address required");
-        return host;
-    }
-
-    /// <summary>Changes the panel list under the lock, then saves it and lets the panels know.</summary>
-    private void Mutate(Func<List<PanelLink>, bool> change)
-    {
-        bool changed;
-        lock (_gate)
-        {
-            var list = _links.ToList();
-            changed = change(list);
-            if (changed) _links = list.ToArray();
-        }
-        if (!changed) return;
-        Save();
-        KickPanel();
-    }
-
-    /// <summary>The audio output selector: this panel plays the sound, the others stop playing it.</summary>
-    public void Select(string host)
-    {
-        host = CheckHost(host);
-        Mutate(list =>
-        {
-            if (list.All(l => l.Host != host)) list.Add(new PanelLink(new AudioPanel { Host = host }));
-            for (var i = 0; i < list.Count; i++)
-            {
-                var p = list[i].Panel.Copy();
-                var mine = list[i].Host == host;
-                p.Audio = mine;
-                if (mine) p.Enabled = true;
-                list[i].Panel = p;
-            }
-            // The chosen board leads: volume and spectrum come from it.
-            var chosen = list.First(l => l.Host == host);
-            list.Remove(chosen);
-            list.Insert(0, chosen);
-            return true;
-        });
-        _log.LogInformation("Sound to {Host}", host);
-    }
-
-    /// <summary>Another output took over: no panel plays the sound. The panels stay remotes.</summary>
-    public void Deselect()
-    {
-        Mutate(list =>
-        {
-            var any = false;
-            foreach (var link in list.Where(l => l.Panel.Audio))
-            {
-                var p = link.Panel.Copy();
-                p.Audio = false;
-                link.Panel = p;
-                any = true;
-            }
-            return any;
-        });
-    }
-
-    /// <summary>Adds a panel (enabled, without sound). Known panels stay as they are.</summary>
-    public void AddPanel(string host)
-    {
-        host = CheckHost(host);
-        Mutate(list =>
-        {
-            if (list.Any(l => l.Host == host)) return false;
-            list.Add(new PanelLink(new AudioPanel { Host = host }));
-            return true;
-        });
-        _log.LogInformation("Panel {Host} added", host);
-    }
-
-    public bool RemovePanel(string host)
-    {
-        PanelLink? gone = null;
-        Mutate(list =>
-        {
-            gone = list.FirstOrDefault(l => l.Host == host);
-            return gone != null && list.Remove(gone);
-        });
-        if (gone == null) return false;
-        _log.LogInformation("Panel {Host} removed", host);
-        return true;
-    }
-
-    /// <summary>Changes one panel's settings; null leaves a value as it is.</summary>
-    public bool UpdatePanel(string host, bool? enabled = null, bool? audio = null, int? previewWidth = null,
-        bool? followsWall = null)
-    {
-        var found = false;
-        Mutate(list =>
-        {
-            var link = list.FirstOrDefault(l => l.Host == host);
-            if (link == null) return false;
-            found = true;
-            var p = link.Panel.Copy();
-            if (enabled.HasValue) p.Enabled = enabled.Value;
-            if (audio.HasValue) p.Audio = audio.Value;
-            // Sound needs the panel; switching it off stops the sound there too.
-            if (audio == true) p.Enabled = true;
-            if (enabled == false) p.Audio = false;
-            if (previewWidth.HasValue) p.PreviewWidth = AudioPanel.NormalizeSetting(previewWidth.Value);
-            if (followsWall.HasValue) p.FollowsWall = followsWall.Value;
-            link.Panel = p;
-            return true;
-        });
-        if (found)
-            _log.LogInformation("Panel {Host}: {State}", host, Describe(_links.First(l => l.Host == host).Panel));
-        return found;
-    }
-
-    private static string Describe(AudioPanel p) =>
-        $"{(p.Enabled ? "on" : "off")}{(p.Audio ? ", sound" : "")}, width {(p.PreviewWidth > 0 ? p.PreviewWidth : "auto")}{(p.FollowsWall ? ", dims with the wall" : "")}";
 
     public void SetVolume(int volumePercent, bool? mute = null)
     {
@@ -430,10 +379,7 @@ public sealed class PixToneOutputService
         {
             _shownTitle = title;
             _nextTitle = DateTime.UtcNow.AddSeconds(15);
-            // the sound's sender tells the audio boards; every other panel (e.g. a touch panel) at once too,
-            // not only with the 15 s repeat
-            var audio = AudioHosts.ToHashSet();
-            foreach (var l in _links.Where(l => l.Panel.Enabled && !audio.Contains(l.Host))) SendTitle(l.Host, title);
+            foreach (var l in Controlled) SendTitle(l.Host, title);
         }
         _audioStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var started = _audioStarted;
@@ -460,11 +406,14 @@ public sealed class PixToneOutputService
         }, ct);
         _ = Task.Run(async () =>
         {
-            _liveSender = sender;
+            lock (_gate)
+            {
+                _liveSender = sender;
+                sender.SetTargets(AudioHosts);   // they may have changed since it was made
+            }
             IsStreaming = true;
             try
             {
-                if (!string.IsNullOrWhiteSpace(title)) sender.SetTitle(title);
                 await sender.PumpAsync(stdout, ct, () => started.TrySetResult()).ConfigureAwait(false);
             }
             catch (OperationCanceledException) { }
@@ -509,14 +458,20 @@ public sealed class PixToneOutputService
             await Task.Delay(1000).ConfigureAwait(false);
             try
             {
-                var links = _links.Where(l => l.Panel.Enabled).ToArray();
+                if (_links.Length > 0 && LeaseOver)
+                {
+                    _log.LogWarning("The orchestrator is silent: leaving the panels alone");
+                    var picture = _picture;
+                    Lend(new WallPanels([], picture));
+                    continue;
+                }
+                var links = _links;
                 if (links.Length == 0) continue;
                 var boards = await Task.WhenAll(links.Select(l => AudioDiscovery.QueryStatusAsync(l.Host)))
                     .ConfigureAwait(false);
                 for (var i = 0; i < links.Length; i++)
                     if (boards[i] != null)
                         NoteStatus(links[i], boards[i]!);
-                await FollowPanels(links, boards).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -525,83 +480,14 @@ public sealed class PixToneOutputService
         }
     }
 
-    private DateTime _nextSearch = DateTime.MinValue;
-
-    /// <summary>
-    ///     Panels that changed their address: a board that answers on the old one but reports another (the
-    ///     reTerminal back on LAN while its Wi-Fi is still up) moves to the reported one if it answers there with
-    ///     the same name; a panel gone for 15 s is looked for by its name in the subnet, once a minute.
-    /// </summary>
-    private async Task FollowPanels(PanelLink[] links, AudioAnnouncement?[] boards)
-    {
-        for (var i = 0; i < links.Length; i++)
-        {
-            var b = boards[i];
-            if (b == null || string.IsNullOrEmpty(b.Name) || b.Host == links[i].Host) continue;
-            if (!IsUsable(b.Host) || _links.Any(l => l.Host == b.Host)) continue;
-            var there = await AudioDiscovery.QueryStatusAsync(b.Host).ConfigureAwait(false);
-            if (there != null && SameName(there.Name, b.Name))
-                MovePanel(links[i], b.Host, "it reports that address");
-        }
-
-        var lost = links.Where(l => !string.IsNullOrEmpty(l.Panel.Name) &&
-                                    DateTime.UtcNow - l.LastAlive > TimeSpan.FromSeconds(15)).ToList();
-        if (lost.Count == 0 || DateTime.UtcNow < _nextSearch) return;
-        _nextSearch = DateTime.UtcNow.AddMinutes(1);
-        var found = await AudioDiscovery.ScanAsync(TimeSpan.FromSeconds(3)).ConfigureAwait(false);
-        foreach (var link in lost)
-        {
-            var match = found.FirstOrDefault(f => SameName(f.Name, link.Panel.Name) && f.Host != link.Host &&
-                                                  IsUsable(f.Host) && _links.All(l => l.Host != f.Host));
-            if (match != null) MovePanel(link, match.Host, "found by its name");
-        }
-    }
-
-    private static bool SameName(string a, string b) =>
-        !string.IsNullOrWhiteSpace(a) && string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
-
-    /// <summary>A LAN address a panel can be reached on (no loopback, no Docker bridge).</summary>
-    internal static bool IsUsable(string host) =>
-        System.Net.IPAddress.TryParse(host, out var ip) &&
-        ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork &&
-        !System.Net.IPAddress.IsLoopback(ip) && !host.StartsWith("172.17.", StringComparison.Ordinal);
-
-    private void MovePanel(PanelLink link, string newHost, string why)
-    {
-        var oldHost = link.Host;
-        Mutate(list =>
-        {
-            var i = list.IndexOf(link);
-            if (i < 0 || list.Any(l => l.Host == newHost)) return false;
-            var panel = link.Panel.Copy();
-            panel.Host = newHost;
-            link.Close();
-            list[i] = new PanelLink(panel)
-            {
-                Name = link.Name, Version = link.Version, Board = link.Board, Screen = link.Screen, Jpeg = link.Jpeg
-            };
-            return true;
-        });
-        // The sound that plays keeps its sender until the next track; everything else goes to the new address
-        // from now on.
-        _log.LogInformation("Panel {Name} moved from {Old} to {New} ({Why})", link.Panel.Name, oldHost, newHost, why);
-    }
-
     private void NoteStatus(PanelLink link, AudioAnnouncement board)
     {
-        if (!string.IsNullOrWhiteSpace(board.Name) && board.Name != link.Panel.Name)
-        {
-            // Remember the name (the settings part is replaced, never changed in place).
-            var panel = link.Panel.Copy();
-            panel.Name = board.Name;
-            link.Panel = panel;
-            Save();
-        }
         var wasAway = link.LastAlive != DateTime.MinValue && DateTime.UtcNow - link.LastAlive > TimeSpan.FromSeconds(5);
         var restarted = link.LastUptime >= 0 && board.Uptime + 3 < link.LastUptime;
         link.LastUptime = board.Uptime;
         link.LastSeen = DateTime.UtcNow;
         link.Name = board.Name;
+        link.ReportedHost = board.Host;
         link.Version = board.Version;
         link.Jpeg = board.Jpeg;
         link.Screen = board.Screen;
@@ -626,10 +512,10 @@ public sealed class PixToneOutputService
         {
             // A lost VTIT costs nothing to repeat; the boards ignore an unchanged title.
             _nextTitle = DateTime.UtcNow.AddSeconds(15);
-            foreach (var l in _links.Where(l => l.Panel.Enabled)) SendTitle(l.Host, _shownTitle);
+            foreach (var l in Controlled) SendTitle(l.Host, _shownTitle);
         }
 
-        if (!link.Panel.Audio) return;
+        if (!link.Panel.Sound) return;
         var reported = (Math.Clamp(board.Volume, 0, 100), board.Muted);
         var before = link.Reported;
         link.Reported = reported;
@@ -647,7 +533,7 @@ public sealed class PixToneOutputService
         Muted = reported.Item2;
         Save();
         _log.LogInformation("panel {Host} volume {Vol}{Value}", link.Host, Volume, Muted ? " muted" : "");
-        foreach (var other in _links.Where(l => l.Panel is { Enabled: true, Audio: true } && l != link))
+        foreach (var other in _links.Where(l => l.Panel.Sound && l != link))
             PushVolume(other.Host);
         VolumeChanged?.Invoke();
     }
@@ -670,74 +556,16 @@ public sealed class PixToneOutputService
         }
     }
 
-    private void Load()
-    {
-        var o = AppSettingsStore.Get<PixToneOptions>("PixTone");
-        if (string.IsNullOrWhiteSpace(o.Host) && o.Panels is not { Count: > 0 })
-            o = AppSettingsStore.Get<PixToneOptions>("Vap1");
-        Volume = Math.Clamp(o.Volume, 0, 100);
-        Muted = o.Muted;
-        WallPreview = o.WallPreview;
-        var fps = o.PreviewFps;
-        if (fps is 0 or 8 or 10) fps = 20;
-        PreviewFps = Math.Clamp(fps, 1, 30);
-        PreviewFill = o.PreviewFill;
-        _links = PanelsFrom(o).Select(p => new PanelLink(p)).ToArray();
-    }
-
-    /// <summary>
-    ///     The stored panels. Settings from before the list held one board (Host, Selected, PreviewWidth,
-    ///     PanelFollowsWall); that board becomes the first panel, nothing is lost.
-    /// </summary>
-    internal static List<AudioPanel> PanelsFrom(PixToneOptions o)
-    {
-        var list = new List<AudioPanel>();
-        if (o.Panels is { Count: > 0 })
-        {
-            foreach (var p in o.Panels)
-            {
-                if (string.IsNullOrWhiteSpace(p.Host) || !System.Net.IPAddress.TryParse(p.Host.Trim(), out _)) continue;
-                if (list.Any(x => x.Host == p.Host.Trim())) continue;
-                var copy = p.Copy();
-                copy.Host = p.Host.Trim();
-                copy.PreviewWidth = AudioPanel.NormalizeSetting(p.PreviewWidth);
-                if (!copy.Enabled) copy.Audio = false;
-                list.Add(copy);
-            }
-            return list;
-        }
-        if (!string.IsNullOrWhiteSpace(o.Host) && System.Net.IPAddress.TryParse(o.Host.Trim(), out _))
-            list.Add(new AudioPanel
-            {
-                Host = o.Host.Trim(),
-                Enabled = o.Selected,
-                Audio = o.Selected,
-                PreviewWidth = AudioPanel.NormalizeSetting(o.PreviewWidth),
-                FollowsWall = o.PanelFollowsWall
-            });
-        return list;
-    }
-
     private void Save()
     {
         // A volume change must never fail because the settings file could not be written.
         try
         {
-            var panels = _links.Select(l => l.Panel).ToList();
             AppSettingsStore.Update(root =>
             {
                 var section = AppSettingsStore.Section(root, "PixTone");
-                // Host and Selected stay for an older verpixeld: the main audio board.
-                AppSettingsStore.Set(section, "Host", JsonValue.Create(Host));
-                AppSettingsStore.Set(section, "Selected", JsonValue.Create(IsSelected));
                 AppSettingsStore.Set(section, "Volume", JsonValue.Create(Volume));
                 AppSettingsStore.Set(section, "Muted", JsonValue.Create(Muted));
-                AppSettingsStore.Set(section, "WallPreview", JsonValue.Create(WallPreview));
-                AppSettingsStore.Set(section, "PreviewFps", JsonValue.Create(PreviewFps));
-                AppSettingsStore.Set(section, "PreviewFill", JsonValue.Create(PreviewFill));
-                AppSettingsStore.Set(section, "Panels", JsonSerializer.SerializeToNode(panels));
-                section.Remove("PreviewWidth");
-                section.Remove("PanelFollowsWall");
             });
         }
         catch (Exception ex)
@@ -746,45 +574,12 @@ public sealed class PixToneOutputService
         }
     }
 
-    public void SetWallPreview(bool on)
-    {
-        WallPreview = on;
-        Save();
-        _log.LogInformation("Wall preview {State}", on ? "on" : "off");
-    }
-
-    public void SetPreviewFps(int fps)
-    {
-        PreviewFps = Math.Clamp(fps, 1, 30);
-        Save();
-        _log.LogInformation("preview fps {PreviewFps}", PreviewFps);
-    }
-
-    public void SetPreviewFill(bool on)
-    {
-        PreviewFill = on;
-        Save();
-        foreach (var link in _links.Where(l => l.Panel.Enabled))
-        {
-            try
-            {
-                using var sender = new PixToneSender(link.Host);
-                sender.SendControl(PixToneProtocol.FillPacket(PreviewFill));
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning("fill: {Message}", ex.Message);
-            }
-        }
-        _log.LogInformation("Preview fill {State}", on ? "on" : "off");
-    }
-
     public void SetTrackTitle(string? title)
     {
         title = PanelTitle.Clean(title);
         _shownTitle = title;
         _nextTitle = DateTime.UtcNow.AddSeconds(15);
-        foreach (var link in _links.Where(l => l.Panel.Enabled)) SendTitle(link.Host, title);
+        foreach (var link in Controlled) SendTitle(link.Host, title);
     }
 
     private void SendTitle(string host, string? title)
@@ -801,17 +596,20 @@ public sealed class PixToneOutputService
     }
 
     /// <summary>After a panel restart: title, cover, volume and the panel data once it is ready.</summary>
-    private async Task ResendShownAsync(PanelLink link)
+    private async Task ResendShownAsync(PanelLink link, bool taken = false)
     {
         try
         {
             // The board answers /status before its audio socket has settled; give it a moment.
             await Task.Delay(1500).ConfigureAwait(false);
-            if (!_links.Contains(link) || !link.Panel.Enabled) return;
-            if (_shownTitle != null) SendTitle(link.Host, _shownTitle);
+            if (link.Panel.Sound && !taken && _links.Contains(link)) PushVolume(link.Host);
+            if (!Controlled.Contains(link)) return;
+            // A panel that comes from another wall still shows that one's title and cover.
+            if (_shownTitle != null || taken) SendTitle(link.Host, _shownTitle ?? "");
             var cover = _shownCover;
-            if (cover != null && link.FullScreen) SendCover(link.Host, cover);
-            if (link.Panel.Audio) PushVolume(link.Host);
+            if (cover == null && taken && _coverSource is { } source) ShowCover(source);   // nobody showed it before
+            else if (link.FullScreen && cover != null) SendCover(link.Host, cover);
+            else if (link.FullScreen && taken) SendCoverClear(link);
             KickPanel();
         }
         catch (Exception ex)
@@ -828,19 +626,19 @@ public sealed class PixToneOutputService
     public void NoteFrame(SKBitmap bitmap)
     {
         if (!WallPreview) return;
-        var links = _links;
-        if (!links.Any(l => l.Panel.Enabled)) return;
+        var links = Controlled.ToArray();
+        if (links.Length == 0) return;
         var now = Environment.TickCount64;
         // A few ms of slack: frames come every 16.7 ms at 60 fps, and one that lands at 32.9 ms instead of 33
         // would otherwise be skipped for the next at 50 ms, which turns 30 fps into about 20.
-        if (now - _lastNote < 1000 / Math.Clamp(PreviewFps, 1, 30) - 4) return;
+        if (now - _lastNote < 1000 / PreviewFps - 4) return;
         var src = bitmap.GetPixels();
         if (src == IntPtr.Zero || bitmap.Width < 2 || bitmap.Height < 2) return;
         _lastNote = now;
-        foreach (var width in links.Where(l => l.Panel is { Enabled: true } && l.FullScreen && !l.Jpeg)
+        foreach (var width in links.Where(l => l.FullScreen && !l.Jpeg)
                      .Select(l => l.Width).Distinct())
             Downscale(bitmap, src, width);
-        if (links.Any(l => l.Panel.Enabled && l.FullScreen && l.Jpeg)) CaptureForJpeg(bitmap, src);
+        if (links.Any(l => l.FullScreen && l.Jpeg)) CaptureForJpeg(bitmap, src);
         if (_frameReady.CurrentCount == 0)
         {
             try { _frameReady.Release(); }
@@ -935,7 +733,7 @@ public sealed class PixToneOutputService
 
     private void Downscale(SKBitmap bitmap, IntPtr src, int width)
     {
-        var dw = AudioPanel.NormalizeWidth(width);
+        var dw = PanelWidths.Normalize(width);
         var key = dw;
         var dh = PixToneProtocol.PreviewHeightMax;
         var sw = bitmap.Width;
@@ -999,7 +797,7 @@ public sealed class PixToneOutputService
         {
             try
             {
-                var links = _links.Where(l => l.Panel.Enabled).ToList();
+                var links = Controlled.ToList();
                 foreach (var gone in open.Where(l => !links.Contains(l)).ToList())
                 {
                     gone.Close();
@@ -1010,15 +808,16 @@ public sealed class PixToneOutputService
                     await Task.Delay(250).ConfigureAwait(false);
                     continue;
                 }
-                foreach (var link in links)
-                    await OpenAsync(link, open).ConfigureAwait(false);
+                lock (_gate)   // not while Lend takes one away
+                    foreach (var link in links)
+                        if (link.Panel.Control && _links.Contains(link)) Open(link, open);
 
                 var now = DateTime.UtcNow;
                 if (now >= nextClock)
                 {
                     var local = BoardLocalNow();
                     var clock = PixToneProtocol.ClockPacket(local.Hour, local.Minute, local.Second);
-                    var fill = PixToneProtocol.FillPacket(PreviewFill);
+                    var fill = PixToneProtocol.FillPacket(_picture.Fill);
                     foreach (var link in links) SendSafe(link, clock, fill);
                     nextClock = now.AddSeconds(2);
                 }
@@ -1035,10 +834,9 @@ public sealed class PixToneOutputService
                     lastPlay = play;
                     nextPlay = now.AddSeconds(1);
                     var extra = new List<byte[]>();
-                    byte[]? follow = null, own = null, alert = null;
+                    byte[]? follow = null, own = null;
                     try
                     {
-                        alert = PanelAlert?.Invoke();
                         if (links.Any(l => l.Panel.FollowsWall)) follow = PanelSettings?.Invoke(true);
                         if (links.Any(l => !l.Panel.FollowsWall)) own = PanelSettings?.Invoke(false);
                         if (PanelPackets?.Invoke() is { } more) extra.AddRange(more);
@@ -1054,7 +852,6 @@ public sealed class PixToneOutputService
                         if (settings != null) SendSafe(link, settings);
                         // Lists and the web address: small, and the speaker's menu shows the lists too.
                         if (link.Screen >= 1) SendSafe(link, extra.ToArray());
-                        if (alert != null && link.FullScreen) SendSafe(link, alert);
                     }
                 }
 
@@ -1100,7 +897,7 @@ public sealed class PixToneOutputService
     ///     their own ("pic" in /status), so a burst of picture chunks cannot crowd PCM out of the board's
     ///     receive buffer.
     /// </summary>
-    private Task OpenAsync(PanelLink link, List<PanelLink> open)
+    private void Open(PanelLink link, List<PanelLink> open)
     {
         if (link.Sender == null)
         {
@@ -1117,12 +914,11 @@ public sealed class PixToneOutputService
         // The picture port comes from the status poll (WatchPanels), never from a request in here: that
         // waited up to 800 ms for a panel that is off and held up every panel's picture.
         var port = link.WantPicPort;
-        if (port == link.PicPort && link.PicSender != null) return Task.CompletedTask;
+        if (port == link.PicPort && link.PicSender != null) return;
         link.PicSender?.Dispose();
         link.PicSender = new PixToneSender(link.Host, port);
         if (port != link.PicPort) _log.LogInformation("{Host}: preview on UDP {Port}", link.Host, port);
         link.PicPort = port;
-        return Task.CompletedTask;
     }
 
     private void SendSafe(PanelLink link, params byte[][] datagrams)
@@ -1165,7 +961,7 @@ public sealed class PixToneOutputService
         var chunks = (packed + chunkSize - 1) / chunkSize;
         if (chunks > 160) chunks = 160;
         var count = (byte)chunks;
-        var gap = Math.Max(1, 1000 / Math.Clamp(PreviewFps, 1, 30) / Math.Max(1, (int)count));
+        var gap = Math.Max(1, 1000 / PreviewFps / Math.Max(1, (int)count));
         for (byte i = 0; i < count; i++)
         {
             var off = i * chunkSize;
@@ -1231,6 +1027,7 @@ public sealed class PixToneOutputService
                 _bandsAt = DateTime.UtcNow;
                 continue;
             }
+            if (!link.Panel.Control || LeaseOver) continue;   // the key is for the wall it shows now
             if (!PixToneProtocol.TryParseKey(d, out var key, out var seq, out var arg, out var gen)) continue;
             var now = DateTime.UtcNow;
             if (seq == lastSeq && now - lastAt < TimeSpan.FromSeconds(3)) continue;
@@ -1258,13 +1055,18 @@ public sealed class PixToneOutputService
     public void ShowCover(string? source)
     {
         var gen = Interlocked.Increment(ref _coverGen);
+        _coverSource = source;
         if (string.IsNullOrWhiteSpace(source))
         {
             _shownCover = null;
             SendCoverClear();
             return;
         }
-        if (!_links.Any(l => l.Panel.Enabled)) return;
+        if (!HasPanels)
+        {
+            _shownCover = null;
+            return;
+        }
         _ = Task.Run(async () =>
         {
             try
@@ -1281,7 +1083,7 @@ public sealed class PixToneOutputService
                     return;
                 }
                 _shownCover = rgb;
-                foreach (var link in _links.Where(l => l.Panel.Enabled && l.FullScreen)) SendCover(link.Host, rgb);
+                foreach (var link in Controlled.Where(l => l.FullScreen)) SendCover(link.Host, rgb);
             }
             catch (Exception ex)
             {
@@ -1375,17 +1177,19 @@ public sealed class PixToneOutputService
 
     private void SendCoverClear()
     {
-        foreach (var link in _links.Where(l => l.Panel.Enabled && l.FullScreen))
+        foreach (var link in Controlled.Where(l => l.FullScreen)) SendCoverClear(link);
+    }
+
+    private void SendCoverClear(PanelLink link)
+    {
+        try
         {
-            try
-            {
-                using var sender = new PixToneSender(link.Host);
-                sender.SendControl(PixToneProtocol.CoverClear());
-            }
-            catch (Exception ex)
-            {
-                _log.LogWarning("cover clear: {Message}", ex.Message);
-            }
+            using var sender = new PixToneSender(link.Host);
+            sender.SendControl(PixToneProtocol.CoverClear());
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("cover clear: {Message}", ex.Message);
         }
     }
 
@@ -1405,18 +1209,10 @@ public sealed class PixToneOutputService
         }
     }
 
-    internal sealed class PixToneOptions
+    private sealed class PixToneOptions
     {
-        public List<AudioPanel>? Panels { get; set; }
-        public string? Host { get; set; }
-        public bool Selected { get; set; }
         public int Volume { get; set; } = 70;
         public bool Muted { get; set; }
-        public bool WallPreview { get; set; }
-        public int PreviewFps { get; set; } = 20;
-        public int PreviewWidth { get; set; }
-        public bool PreviewFill { get; set; }
-        public bool PanelFollowsWall { get; set; }
     }
 
     /// <summary>Berlin local time. The NAS image is UTC unless TZ is set, and the idle clock must follow the wall.</summary>

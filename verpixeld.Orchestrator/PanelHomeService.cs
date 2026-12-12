@@ -1,14 +1,12 @@
 using System.Globalization;
 using System.Text.Json;
 using PixTone;
-using verpixeld.Configuration;
-using verpixeld.MediaPlayer.Audio;
 
-namespace verpixeld.Services;
+namespace verpixeld.Orchestrator;
 
 /// <summary>
 ///     Home Assistant for the touch panels: rooms (HA areas, by floor) with the things in them that can be switched,
-///     favorites, and two alerts that go to every full panel at once over PixTone (<c>VALR</c>): the doorbell
+///     favorites, and two alerts that go to every full panel (<see cref="PanelAlerts" />): the doorbell
 ///     (any HA event entity of device class doorbell, e.g. DoorBird) with the door's camera and opener, and smoke
 ///     (any binary sensor of device class smoke, carbon monoxide or gas that is on). The panel never talks to HA
 ///     itself: no token on the panel, and one connection for all of them.
@@ -29,7 +27,6 @@ public sealed class PanelHomeService
     private static readonly string[] AlarmClasses = ["smoke", "carbon_monoxide", "gas"];
 
     private readonly HomeAssistantService _ha;
-    private readonly PixToneOutputService _board;
     private readonly ILogger<PanelHomeService> _log;
     private readonly object _gate = new();
     private readonly string _file;
@@ -44,18 +41,18 @@ public sealed class PanelHomeService
     private bool _ringTest;
     private string _smokeTestText = "";
 
-    public PanelHomeService(HomeAssistantService ha, PixToneOutputService board, ILogger<PanelHomeService> log,
-        string? file = null)
+    public PanelHomeService(HomeAssistantService ha, string file, ILogger<PanelHomeService> log)
     {
         _ha = ha;
-        _board = board;
         _log = log;
-        _file = file ?? Path.Combine(AppPaths.DataDir, "panel_home.json");
+        _file = file;
         Load();
         _ha.StateChanged += OnStateChanged;
-        _board.PanelAlert = AlertPacket;
         _ = Task.Run(WatchAsync);
     }
+
+    /// <summary>A new alert, or the end of one.</summary>
+    public event Action? AlertChanged;
 
     private sealed class Settings
     {
@@ -373,7 +370,7 @@ public sealed class PanelHomeService
         if (index < 0 || index >= cams.Count) return null;
         var cam = cams[index];
         var raw = await _ha.CameraImageAsync(cam, ct);
-        return raw == null ? null : WebApi.ImageEndpoints.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false, enlarge: true);
+        return raw == null ? null : PanelJpeg.Encode(raw, Math.Clamp(w, 64, 1280), Math.Clamp(h, 64, 800), false, enlarge: true);
     }
 
     /// <summary>Opens the door, but only while a real ring is recent: a stray request cannot open it.</summary>
@@ -554,12 +551,13 @@ public sealed class PanelHomeService
         }
         if (!changed) return;
         if (kind == 2) _log.LogWarning("ALARM: {Text}", text);
-        _board.KickPanel();
+        AlertChanged?.Invoke();
     }
 
     private DateTime _lastRingSent = DateTime.MinValue;
 
-    private byte[] AlertPacket()
+    /// <summary>What is the case now, as the panels want to hear it (<c>VALR</c>).</summary>
+    internal byte[] AlertPacket()
     {
         var a = Alert();
         byte kind = a.Kind switch { "ring" => 1, "smoke" => 2, _ => 0 };

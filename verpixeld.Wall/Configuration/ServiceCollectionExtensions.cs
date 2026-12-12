@@ -257,10 +257,6 @@ public static class ServiceCollectionExtensions
                 sp.GetRequiredService<ILogger<HaToastService>>());
         });
 
-        services.AddSingleton(sp => new PanelHomeService(sp.GetRequiredService<HomeAssistantService>(),
-            sp.GetRequiredService<MediaPlayer.Audio.PixToneOutputService>(),
-            sp.GetRequiredService<ILogger<PanelHomeService>>()));
-
         services.AddSingleton(sp =>
         {
             var ha = sp.GetRequiredService<HomeAssistantService>();

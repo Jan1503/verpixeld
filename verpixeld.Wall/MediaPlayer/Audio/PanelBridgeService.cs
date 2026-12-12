@@ -86,7 +86,8 @@ public sealed class PanelBridgeService
         _board.PanelKeyPressed += OnKey;
         _board.SuppressPreview = AudioOnly;
         _visualizer.ExternalBands = () => _board.LatestBands;
-        _visualizer.ExternalAvailable = () => _board.IsSelected && _board.BoardOnline;
+        _visualizer.ExternalAvailable = () => _board.HearsSpectrum;
+        _board.PanelsTaken += Kick;
         _radio.StationsChanged += Kick;
         _radio.NowChanged += Kick;
         _sleep.Changed += Kick;

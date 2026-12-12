@@ -31,7 +31,7 @@ public static class AudioEndpoints
             if (vap1.IsSelected)
                 foreach (var sink in sinks) sink.IsDefault = false;
             var boards = vap1.Seen.ToList();
-            foreach (var panel in vap1.Panels.Reverse())
+            foreach (var panel in vap1.Panels.Where(p => vap1.AudioHosts.Contains(p.Host)).Reverse())
                 if (boards.All(b => b.Host != panel.Host))
                     boards.Insert(0, new PixTone.AudioAnnouncement
                     {
@@ -78,11 +78,7 @@ public static class AudioEndpoints
                         : new List<AudioOutputService.AudioSink>()),
                     pairedDevices = btPoweredOn
                         ? await bluetoothService.GetPairedDevicesAsync()
-                        : new List<BluetoothAudioService.BluetoothDevice>(),
-                    wallPreview = vap1.WallPreview,
-                    previewFps = vap1.PreviewFps,
-                    previewFill = vap1.PreviewFill,
-                    panels = vap1.Panels
+                        : new List<BluetoothAudioService.BluetoothDevice>()
                 };
 
                 return Results.Json(new { success = true, data = status }, _jsonOptions);
@@ -135,15 +131,7 @@ public static class AudioEndpoints
                 if (string.IsNullOrWhiteSpace(sinkName))
                     return Results.Json(new { success = false, error = "Sink name required" });
 
-                if (sinkName.StartsWith("pixtone:", StringComparison.OrdinalIgnoreCase) ||
-                    sinkName.StartsWith("vap1:", StringComparison.OrdinalIgnoreCase))
-                {
-                    var host = sinkName[(sinkName.IndexOf(':') + 1)..];
-                    vap1.Select(host);
-                    return Results.Json(new { success = true, message = $"Audio output set to {host}" });
-                }
-
-                vap1.Deselect();
+                // Which panels play the sound is the orchestrator's business; it has settled that before this.
                 var success = await audioService.SetDefaultSinkAsync(sinkName);
 
                 if (success)
@@ -155,56 +143,6 @@ public static class AudioEndpoints
             {
                 return Results.Json(new { success = false, error = ex.Message });
             }
-        });
-
-        group.MapPost("/pixtone/preview", ([FromQuery] bool on) =>
-        {
-            vap1.SetWallPreview(on);
-            return Results.Json(new { success = true, on });
-        });
-
-        // ---- the audio panels: every enabled one is a remote with cover and wall picture; the ones
-        // marked for sound play it. The output selector above picks one board for the sound.
-        group.MapGet("/pixtone/panels", () => Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions));
-
-        group.MapPost("/pixtone/panels", ([FromQuery] string host) =>
-        {
-            try
-            {
-                vap1.AddPanel(host);
-                return Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions);
-            }
-            catch (ArgumentException ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message }, _jsonOptions);
-            }
-        });
-
-        group.MapPost("/pixtone/panels/{host}", (string host, [FromQuery] bool? enabled, [FromQuery] bool? audio,
-            [FromQuery] int? width, [FromQuery] bool? follow) =>
-        {
-            var ok = vap1.UpdatePanel(host, enabled, audio, width, follow);
-            return ok
-                ? Results.Json(new { success = true, data = vap1.Panels }, _jsonOptions)
-                : Results.Json(new { success = false, error = "unknown panel" }, _jsonOptions);
-        });
-
-        group.MapDelete("/pixtone/panels/{host}", (string host) =>
-        {
-            var ok = vap1.RemovePanel(host);
-            return Results.Json(new { success = ok, data = vap1.Panels }, _jsonOptions);
-        });
-
-        group.MapPost("/pixtone/preview-fps", ([FromQuery] int fps) =>
-        {
-            vap1.SetPreviewFps(fps);
-            return Results.Json(new { success = true, fps = vap1.PreviewFps });
-        });
-
-        group.MapPost("/pixtone/preview-fill", ([FromQuery] bool on) =>
-        {
-            vap1.SetPreviewFill(on);
-            return Results.Json(new { success = true, on });
         });
 
         async Task<IResult> ScanBoards(CancellationToken ct)

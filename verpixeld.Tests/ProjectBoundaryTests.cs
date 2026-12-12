@@ -17,7 +17,7 @@ public sealed class ProjectBoundaryTests
 
     [Fact]
     public void Common_knows_the_contracts_at_most() =>
-        Assert.Empty(References(typeof(HomeAssistantService)).Except(["verpixeld.Contracts"]));
+        Assert.Empty(References(typeof(HomeAssistantService)).Except(["verpixeld.Contracts", "SkiaSharp"]));
 
     /// <summary>The orchestrator holds no wall and a wall knows no orchestrator; they talk over HTTP only.</summary>
     [Fact]

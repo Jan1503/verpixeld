@@ -58,7 +58,7 @@ public class PanelTitleTests
     [InlineData("172.17.0.1", false)]
     [InlineData("reterminal", false)]
     public void A_panel_follows_only_to_a_lan_address(string host, bool usable) =>
-        Assert.Equal(usable, verpixeld.MediaPlayer.Audio.PixToneOutputService.IsUsable(host));
+        Assert.Equal(usable, verpixeld.Orchestrator.PanelWatch.IsUsable(host));
 
     [Fact]
     public void Status_screen_tells_a_speaker_from_a_panel()

@@ -14,10 +14,11 @@ namespace verpixeld.Orchestrator;
 ///     standard input closes, so none is left behind if the orchestrator is killed.
 /// </summary>
 [LogTag("WALLS")]
-public sealed class WallProcesses : IDisposable
+public sealed class WallProcesses : IPanelWalls, IDisposable
 {
     private static readonly TimeSpan StopTimeout = TimeSpan.FromSeconds(6);
     private static readonly TimeSpan AskEvery = TimeSpan.FromSeconds(3);
+    private static readonly TimeSpan LendTimeout = TimeSpan.FromSeconds(2);   // short: the others wait for their list
     private const int SilentAfter = 5;
 
     private readonly WallStore _store;
@@ -41,6 +42,39 @@ public sealed class WallProcesses : IDisposable
         _program = program;
         _output = output;
         _log = log;
+    }
+
+    /// <summary>The panels a wall has from the start (<see cref="PanelLender.ForStart" />).</summary>
+    public Func<string, WallPanels> PanelsFor { get; set; } = _ => WallPanels.None;
+
+    IReadOnlyList<string> IPanelWalls.Ids =>
+        [.. _store.All.Select(w => w.Id).OrderByDescending(id => id == _store.Default?.Id)];
+
+    string IPanelWalls.StateOf(string id) => StatusOf(id).State;
+
+    bool IPanelWalls.HasProcess(string id)
+    {
+        lock (_gate) return _runners.TryGetValue(id, out var r) && r.Alive;
+    }
+
+    async Task<bool> IPanelWalls.LendAsync(string id, WallPanels panels)
+    {
+        Runner? r;
+        lock (_gate) _runners.TryGetValue(id, out r);
+        if (r == null) return false;
+        try
+        {
+            using var limit = CancellationTokenSource.CreateLinkedTokenSource(r.Stop.Token);
+            limit.CancelAfter(LendTimeout);
+            using var request = Internal(r, HttpMethod.Put, WallProcess.PanelsPath);
+            request.Content = JsonContent.Create(panels);
+            using var answer = await _http.SendAsync(request, limit.Token).ConfigureAwait(false);
+            return answer.IsSuccessStatusCode;
+        }
+        catch (Exception e) when (e is HttpRequestException or OperationCanceledException or UriFormatException)
+        {
+            return false;   // it is just starting, or hangs; the next round tries again
+        }
     }
 
     public void StartAll()
@@ -186,6 +220,7 @@ public sealed class WallProcesses : IDisposable
             {
                 r.State = fast > 3 ? "failing" : "starting";
                 r.Port = FreePort();
+                r.Alive = true;
                 using var process = Launch(r);
                 r.Process = process;
                 _log.LogInformation("{Name}: started (pid {Pid}, port {Port})", r.Wall.Name, process.Id, r.Port);
@@ -208,6 +243,7 @@ public sealed class WallProcesses : IDisposable
             finally
             {
                 r.Process = null;
+                r.Alive = false;
                 r.Status = null;
                 r.Missed = 0;
                 r.State = "stopped";
@@ -250,7 +286,8 @@ public sealed class WallProcesses : IDisposable
         process.BeginErrorReadLine();
         r.Secret = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
         r.Told = SharedFor(r.Wall);
-        var start = new WallStart(r.Wall.Id, r.Wall.Name, r.Port, _paths.Root, r.Wall.HomeAssistant, r.Wall.LocalOutputs, r.Secret, r.Told);
+        var start = new WallStart(r.Wall.Id, r.Wall.Name, r.Port, _paths.Root, r.Wall.HomeAssistant, r.Wall.LocalOutputs, r.Secret, r.Told,
+            PanelsFor(r.Wall.Id));
         process.StandardInput.WriteLine(JsonSerializer.Serialize(start));   // plain ASCII, no encoding to agree on
         process.StandardInput.Flush();
         return process;
@@ -323,6 +360,7 @@ public sealed class WallProcesses : IDisposable
         public SemaphoreSlim Sharing { get; } = new(1, 1);
         public Task Loop = Task.CompletedTask;
         public volatile Process? Process;
+        public volatile bool Alive;   // from just before the process starts until it has ended
         public volatile string State = "starting";
         public volatile WallStatus? Status;
         public volatile WallShared? Told;

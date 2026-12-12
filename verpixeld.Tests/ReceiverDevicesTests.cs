@@ -40,14 +40,4 @@ public class ReceiverDevicesTests
         // nothing gets out of the quotes
         Assert.Equal(2, LocalCameraService.InputArgs("http://10.0.0.5/a\" -y /etc/x", "mjpeg", 20, "640x480").Count(c => c == '"'));
     }
-
-    [Fact]
-    public void A_new_wall_with_a_sound_card_plays_there()
-    {
-        Assert.True(PanelDiscovery.TryParseStatusJson(Status, "10.0.0.5", "http", out var panel));
-        var sound = WallStore.InitialSettings([], panel, true)["PixTone"]!;
-        var board = Assert.Single(sound["Panels"]!.AsArray())!;
-        Assert.Equal(("10.0.0.5", true), ((string?)board["Host"], (bool)board["Audio"]!));
-        Assert.Null(WallStore.InitialSettings([], panel)["PixTone"]!["Panels"]);
-    }
 }

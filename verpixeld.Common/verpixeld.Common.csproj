@@ -15,6 +15,11 @@
     <Using Include="verpixeld.Contracts" />
   </ItemGroup>
   <ItemGroup>
+    <!-- pictures for the panels; the same versions as in verpixeld.Wall, both are published into one folder -->
+    <PackageReference Include="SkiaSharp" Version="4.159.0" />
+    <PackageReference Include="SkiaSharp.NativeAssets.Linux.NoDependencies" Version="4.159.0" />
+  </ItemGroup>
+  <ItemGroup>
     <ProjectReference Include="..\verpixeld.Contracts\verpixeld.Contracts.csproj" />
   </ItemGroup>
 </Project>

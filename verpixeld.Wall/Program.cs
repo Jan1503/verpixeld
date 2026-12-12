@@ -80,7 +80,6 @@ public static class Program
 
         // The audio board panel works without a page open; start its bridge now.
         app.Services.GetRequiredService<PanelBridgeService>();
-        app.Services.GetRequiredService<PanelHomeService>();
         app.Services.GetRequiredService<HaAudioDevice>();
 
         StopWithOrchestrator(lifetime);

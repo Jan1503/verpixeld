@@ -17,6 +17,9 @@ let audioSystemStatus = {
   pairedDevices: []
 };
 
+// The panels of all walls, with the walls they can show and how they show them (/api/panels).
+let panelState = { data: [], walls: [], picture: null };
+
 let isScanning = false;
 let audioEventSource = null;
 
@@ -24,7 +27,7 @@ let audioEventSource = null;
  * Initialize audio output management
  */
 async function initAudioOutput() {
-  await refreshAudioStatus();
+  await Promise.all([refreshAudioStatus(), refreshPanels()]);
   
   // Connect to SSE for real-time audio updates
   connectAudioSSE();
@@ -270,8 +273,7 @@ async function addPixTonePanel() {
   try {
     const result = await api.post('/api/audio/pixtone/panels?host=' + encodeURIComponent(ip));
     if (!result.success) throw new Error(result.error || 'Could not add the panel');
-    audioSystemStatus.panels = result.data;
-    renderPanels(true);
+    showPanels(result, true);
   } catch (error) {
     notifyError('Audio', error);
   }
@@ -318,6 +320,24 @@ function linkHtml(p) {
   return `<span class="panel-link panel-link-${bars}" title="Wi-Fi ${p.rssi} dBm"><span class="panel-bars">${level}</span>${p.rssi} dBm</span>`;
 }
 
+/** Which wall the panel shows and whose sound it plays. The two do not depend on each other. */
+function wallPicks(p, host) {
+  const option = (id, name, chosen) => `<option value="${escapeHtml(id)}" ${chosen ? 'selected' : ''}>${escapeHtml(name)}</option>`;
+  const options = chosen => panelState.walls.map(w => option(w.id, w.name, w.id === chosen)).join('');
+  const shows = p.type === 'speaker' ? '' : `
+      <label class="pixtone-panel-opt" title="The wall it shows and controls">
+        <span>Shows</span>
+        <select class="settings-select" data-change="panel-wall" data-host="${host}" ${p.enabled ? '' : 'disabled'}>${options(p.wall)}</select>
+      </label>`;
+  return `${shows}
+      <label class="pixtone-panel-opt" title="The wall whose sound it plays (several panels only in different rooms)">
+        <span>Sound</span>
+        <select class="settings-select" data-change="panel-sound" data-host="${host}" ${p.enabled ? '' : 'disabled'}>
+          ${option('', 'None', !p.soundWall)}${options(p.soundWall)}
+        </select>
+      </label>`;
+}
+
 function panelCard(p, openWidth) {
   const t = panelType(p);
   const host = escapeHtml(p.host);
@@ -336,6 +356,9 @@ function panelCard(p, openWidth) {
   }
   if (p.version) meta.push(`<span>${escapeHtml(p.version)}</span>`);
   meta.push(`<span>${host}</span>`);
+  const standIn = p.enabled && p.type !== 'speaker' && p.shows && p.shows !== p.wall
+    && panelState.walls.find(w => w.id === p.shows);
+  if (standIn) meta.push(`<span class="panel-away">Shows ${escapeHtml(standIn.name)} while its wall is down</span>`);
 
   const toggle = (action, on, label, title) => `
       <label class="pixtone-panel-opt" title="${title}">
@@ -371,8 +394,9 @@ function panelCard(p, openWidth) {
         </div>
         <div class="panel-card-meta">${meta.join('<span class="panel-sep">·</span>')}</div>
         <div class="pixtone-panel-opts">
-          ${toggle('panel-enabled', p.enabled, 'On', 'Gets play state, lists, cover and the wall; its keys work')}
-          ${toggle('panel-audio', p.audio, 'Sound here', 'Plays the sound (several only in different rooms)')}
+          ${toggle('panel-enabled', p.enabled, 'On', 'Off: it belongs to no wall')}
+          ${panelState.walls.length > 1 ? wallPicks(p, host)
+            : toggle('panel-audio', p.audio, 'Sound here', 'Plays the sound (several only in different rooms)')}
           ${hasScreen ? toggle('panel-follow', p.followsWall, 'Dim with wall', 'The screen follows the wall brightness and night mode') : ''}
         </div>
         ${widthPick}
@@ -387,12 +411,12 @@ function panelCard(p, openWidth) {
 /** The panel cards, the count in the section title and the "plays on" line under Audio Output. */
 function renderPanels(force = false) {
   const host = document.getElementById('pixtone-panels');
-  const panels = audioSystemStatus.panels || [];
+  const panels = panelState.data;
   const soundOn = document.getElementById('pixtone-sound-on');
   if (soundOn) {
     const names = panels.filter(p => p.enabled && p.audio).map(p => p.name || p.host);
     soundOn.textContent = names.length ? 'Plays on: ' + names.join(', ') + '. Choose the panels under Panels.'
-      : 'No panel plays the sound. Switch "Sound here" on under Panels.';
+      : 'No panel plays this wall\'s sound. Choose one under Panels.';
   }
   const count = document.getElementById('panels-count');
   if (count) count.textContent = panels.length ? `${panels.filter(p => p.enabled && p.online).length}/${panels.length} online` : '';
@@ -412,12 +436,27 @@ function renderPanels(force = false) {
   host.innerHTML = group('Screens', screens) + group('Speakers', speakers);
 }
 
-async function updatePanel(host, query) {
+function showPanels(result, force = false) {
+  panelState = result;
+  renderPanels(force);
+  renderPicture();
+}
+
+async function refreshPanels() {
   try {
-    const result = await api.post(`/api/audio/pixtone/panels/${encodeURIComponent(host)}?${query}`);
+    const result = await api.get('/api/panels');
+    if (result.success) showPanels(result);
+  } catch { /* next time */ }
+}
+
+const updatePanel = (host, query) => changePanel(`/api/audio/pixtone/panels/${encodeURIComponent(host)}?${query}`);
+const movePanel = (host, what, wall) => changePanel(`/api/panels/${encodeURIComponent(host)}/${what}?id=${encodeURIComponent(wall)}`);
+
+async function changePanel(path) {
+  try {
+    const result = await api.post(path);
     if (!result.success) throw new Error(result.error || 'Could not change the panel');
-    audioSystemStatus.panels = result.data;
-    renderPanels(true);
+    showPanels(result, true);
     // The output list marks the board that plays the sound.
     await refreshAudioStatusSilent();
   } catch (error) {
@@ -429,8 +468,7 @@ async function removePanel(host) {
   if (!await showConfirm({ title: 'Remove Panel', message: `Remove the panel ${host}? It stops getting cover, lists and sound.`, confirmText: 'Remove', cancelText: 'Cancel', type: 'danger' })) return;
   try {
     const result = await api.del(`/api/audio/pixtone/panels/${encodeURIComponent(host)}`);
-    audioSystemStatus.panels = result.data;
-    renderPanels(true);
+    showPanels(result, true);
     await refreshAudioStatusSilent();
   } catch (error) {
     notifyError('Audio', error);
@@ -442,13 +480,7 @@ async function removePanel(host) {
 setInterval(async () => {
   const host = document.getElementById('pixtone-panels');
   if (document.hidden || !host || !host.offsetParent) return;
-  try {
-    const result = await api.get('/api/audio/pixtone/panels');
-    if (result.success) {
-      audioSystemStatus.panels = result.data;
-      renderPanels();
-    }
-  } catch { /* next time */ }
+  await refreshPanels();
 }, 5000);
 
 let boardVolumeTimer = null;
@@ -465,13 +497,18 @@ function syncBoardVolume(sink) {
   if (slider && document.activeElement !== slider) slider.value = board.volume;
   if (label) label.textContent = board.volume + '%';
   if (mute) mute.checked = !!board.isMuted;
+}
+
+/** How panels show their wall: the same for all of them. */
+function renderPicture() {
+  const picture = panelState.picture;
+  if (!picture) return;
   const wall = document.getElementById('pixtone-wall');
-  if (wall && document.activeElement !== wall) wall.checked = !!audioSystemStatus.wallPreview;
+  if (wall && document.activeElement !== wall) wall.checked = picture.on;
   const fps = document.getElementById('pixtone-fps');
-  if (fps && document.activeElement !== fps && audioSystemStatus.previewFps)
-    fps.value = String(audioSystemStatus.previewFps);
+  if (fps && document.activeElement !== fps) fps.value = String(picture.fps);
   const fill = document.getElementById('pixtone-fill');
-  if (fill && document.activeElement !== fill) fill.checked = !!audioSystemStatus.previewFill;
+  if (fill && document.activeElement !== fill) fill.checked = picture.fill;
 }
 
 function setBoardVolume(value) {
@@ -978,6 +1015,8 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'toggle-board-mute': () => toggleBoardMute(),
     'set-wall-preview': (el, event) => setWallPreview(el.checked),
     'panel-enabled': el => updatePanel(el.dataset.host, 'enabled=' + el.checked),
+    'panel-wall': el => movePanel(el.dataset.host, 'wall', el.value),
+    'panel-sound': el => movePanel(el.dataset.host, 'sound', el.value),
     'panel-audio': el => updatePanel(el.dataset.host, 'audio=' + el.checked),
     'panel-width': el => updatePanel(el.dataset.host, 'width=' + encodeURIComponent(el.value)),
     'panel-follow': el => updatePanel(el.dataset.host, 'follow=' + el.checked),

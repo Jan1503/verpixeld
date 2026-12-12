@@ -1,6 +1,5 @@
-using verpixeld.Services;
 
-namespace verpixeld.WebApi;
+namespace verpixeld.Orchestrator;
 
 /// <summary>
 ///     Home Assistant for the touch panels (<see cref="PanelHomeService" />): flat, small answers
@@ -16,9 +15,15 @@ public static class PanelHomeEndpoints
 
     public static void MapPanelHomeEndpoints(this WebApplication app)
     {
+        // A panel asks at the address of the wall it shows; the answer is the same at each.
+        Map(app, app.MapGroup("/api/panel/home"));
+        Map(app, app.MapGroup("/wall/{wall}/api/panel/home"));
+    }
+
+    private static void Map(WebApplication app, RouteGroupBuilder group)
+    {
         var home = app.Services.GetRequiredService<PanelHomeService>();
         var ha = app.Services.GetRequiredService<HomeAssistantService>();
-        var group = app.MapGroup("/api/panel/home");
 
         group.MapGet("", () => Results.Json(new
         {

@@ -49,7 +49,7 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
     private string? _panelKey;
 
     /// <summary>
-    ///     While no medium owns the audio board (film, YouTube, radio), the panel shows what runs on the wall:
+    ///     While no medium runs (film, YouTube, radio), the panels of this wall show what runs on the wall:
     ///     an extension that plays a medium (<see cref="ICanvasNowPlaying"/>, e.g. VLC) with its title and cover,
     ///     otherwise the names of the running extensions and no cover. So a game no longer sits under the
     ///     poster of the last film.
@@ -63,8 +63,8 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
                 await Task.Delay(1000, ct).ConfigureAwait(false);
                 try
                 {
-                    if (!_vap1.IsSelected || string.IsNullOrWhiteSpace(_vap1.Host)) continue;
-                    if (_vap1.IsStreaming)
+                    if (!_vap1.HasPanels) continue;
+                    if (_vap1.MediaRuns)
                     {
                         // The media player or radio set their own title; take over again when they stop.
                         _panelKey = null;
