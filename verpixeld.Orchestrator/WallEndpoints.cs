@@ -54,11 +54,19 @@ public static class WallEndpoints
 
         app.MapPost("/api/walls/light", (WallLight light) => Guard(async () =>
         {
-            if (light is { On: null, Brightness: null, NightMode: null }) throw new ArgumentException("Say on, brightness or nightMode.");
-            if (light.Brightness is < 1 or > 100) throw new ArgumentException("The brightness is 1 to 100.");
+            CheckLight(light);
             var silent = await processes.LightAsync(light);
             log.LogInformation("all walls: {Light}{Silent}", light, silent.Count == 0 ? "" : $", no answer from {string.Join(", ", silent)}");
             return ApiResponse.Ok(new { silent = silent.Select(id => store.Find(id)?.Name ?? id) });
+        }));
+
+        app.MapPost("/api/walls/{id}/light", (string id, WallLight light) => Guard(async () =>
+        {
+            CheckLight(light);
+            var wall = store.Find(id) ?? throw new KeyNotFoundException($"No wall '{id}'.");
+            if ((await processes.LightAsync(light, wall.Id)).Count > 0) throw new ArgumentException($"'{wall.Name}' does not answer.");
+            log.LogInformation("{Id}: {Light}", wall.Id, light);
+            return ApiResponse.Ok(processes.StatusOf(wall.Id).Status?.Light);
         }));
 
         app.MapPut("/api/walls/{id}", (string id, WallRequest body) => Guard(async () =>
@@ -105,6 +113,12 @@ public static class WallEndpoints
 
         string? InUse(string address) => store.All.FirstOrDefault(w =>
             processes.StatusOf(w.Id).Status?.Hosts.Any(h => string.Equals(h.Trim(), address.Trim(), StringComparison.OrdinalIgnoreCase)) == true)?.Name;
+    }
+
+    private static void CheckLight(WallLight light)
+    {
+        if (light is { On: null, Brightness: null, NightMode: null }) throw new ArgumentException("Say on, brightness or nightMode.");
+        if (light.Brightness is < 1 or > 100) throw new ArgumentException("The brightness is 1 to 100.");
     }
 
     // As sent, so nothing in a path is decoded twice.

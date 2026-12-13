@@ -437,6 +437,8 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 
 **Audio board device** — with an audio board selected, a second device **verpixeld audio** appears: volume, mute, now playing, playback state, radio station, play/pause, stop, next, previous, remember song, sleep timer, alarm, next alarm, wall spectrum and board online (topics `verpixeld/audio/#`).
 
+**Integration** — [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) adds every wall to Home Assistant without MQTT: light, media player, live picture, layouts, and an extension for a while on top of the layout. Experimental.
+
 **REST:** `GET /api/homeassistant/status`, `GET /api/homeassistant/entities`, `POST /api/homeassistant/toast`, `POST /api/homeassistant/notify`.
 
 ### 🧲 Live Layer Editor
@@ -912,6 +914,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` / `POST` | `/api/walls` | All walls with state, size, memory and light (on, brightness, night mode) / add one `{name, host}` |
 | `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` / remove |
 | `POST` | `/api/walls/light` | Switch or dim all walls: `{on, brightness, nightMode}`, each optional (brightness 1–100) |
+| `POST` | `/api/walls/{id}/light` | The same for one wall |
 | `POST` | `/api/walls/{id}/restart` | Restart one wall |
 | `PUT` | `/api/walls/{id}/default` | Make it the default wall, which answers addresses that name none |
 | any | `/wall/{id}/api/…` | The endpoints below for this wall; without `/wall/{id}` the default wall answers |
@@ -933,7 +936,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET`/`POST` | `/api/sleep` | Sleep timer (`minutes=`; 0 = off) |
 | `POST` | `/api/media/scale-filter` | Set the video scaling algorithm |
 | `GET` | `/api/media/scale-filters` | List available FFmpeg scale filters |
-| `POST` | `/api/youtube/play` | Play a YouTube URL or generic stream |
+| `POST` | `/api/youtube/play` | Play a YouTube URL or generic stream (`{url, loop, audioOnly, title}`; `audioOnly` plays without a picture) |
 | `GET` | `/api/favorites` | List all favorites |
 | `POST` | `/api/favorites/add-current` | Save currently playing media as favorite |
 | `POST` | `/api/favorites/{id}/play` | Play a saved favorite |

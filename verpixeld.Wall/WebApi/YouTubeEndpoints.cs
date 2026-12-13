@@ -108,7 +108,7 @@ public static class YouTubeEndpoints
 
                 Log.LogInformation("YouTube play request: {Url}", url);
 
-                var success = await mediaService.PlayYouTubeVideoAsync(url, request.Loop);
+                var success = await mediaService.PlayYouTubeVideoAsync(url, request.Loop, request.AudioOnly);
 
                 if (success)
                 {
@@ -165,6 +165,17 @@ public static class YouTubeEndpoints
                     if (string.IsNullOrEmpty(displayName)) displayName = url;
                     
                     var protocol = uri.Scheme.ToLowerInvariant(); // http, https, rtsp
+
+                    // Music or a spoken message: no picture, and no entry in the history.
+                    if (request.AudioOnly)
+                    {
+                        if (!string.IsNullOrWhiteSpace(request.Title)) displayName = request.Title.Trim().Replace('/', '-').Replace('\\', '-');
+                        mediaService.LastPlaybackError = null;
+                        await mediaService.PlayNetworkAudioAsync(url, "Stream", displayName, request.Loop);
+                        if (!mediaService.IsRunning && mediaService.LastPlaybackError is { } audioError)
+                            return Results.Json(new { success = false, message = audioError });
+                        return Results.Json(new { success = true, message = $"Playing: {displayName}", isStream = true, video = (object?)null });
+                    }
                     
                     await mediaService.PlayNetworkVideoAsync(
                         url,
@@ -272,4 +283,6 @@ public static class YouTubeEndpoints
 }
 
 public record YouTubeInfoRequest(string Url, int? CanvasWidth = null, int? CanvasHeight = null);
-public record YouTubePlayRequest(string Url, bool Loop = false);
+/// <param name="AudioOnly">Sound without a picture: music, a spoken message.</param>
+/// <param name="Title">What the player shows for an address that says nothing itself; only with <paramref name="AudioOnly" />.</param>
+public record YouTubePlayRequest(string Url, bool Loop = false, bool AudioOnly = false, string? Title = null);

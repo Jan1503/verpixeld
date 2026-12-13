@@ -133,6 +133,21 @@ public sealed class OrchestratorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task One_wall_is_switched_and_the_other_stays()
+    {
+        await AllRun(2);
+        async Task<bool> Light(string wall, object change) =>
+            (bool)(await (await _http.PostAsJsonAsync($"/api/walls/{wall}/light", change)).Content.ReadFromJsonAsync<JsonNode>())!["success"]!;
+
+        Assert.True(await Light("hallway", new { on = false, brightness = 30 }));
+        Assert.Equal(["living-room True", "hallway False"], (await Walls()).Select(w => $"{w["id"]} {(bool)w["light"]!["on"]!}"));
+        Assert.True(await Light("hallway", new { on = true }));
+        Assert.Equal(30, (int)(await Walls()).Single(w => (string?)w["id"] == "hallway")["light"]!["brightness"]!);
+        Assert.False(await Light("nobody", new { on = true }));
+        Assert.False(await Light("hallway", new { }));
+    }
+
+    [Fact]
     public async Task Walls_come_go_and_come_back()
     {
         await AllRun(2);

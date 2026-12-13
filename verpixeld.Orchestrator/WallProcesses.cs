@@ -145,11 +145,11 @@ public sealed class WallProcesses : IPanelWalls, IDisposable
         await Task.WhenAll(all.Where(r => r.State is "running" or "silent").Select(ShareAsync)).ConfigureAwait(false);
     }
 
-    /// <summary>Switches or dims every wall that runs. The ids of those that did not answer.</summary>
-    public async Task<IReadOnlyList<string>> LightAsync(WallLight light)
+    /// <summary>Switches or dims one wall, or every wall that runs. The ids of those that did not answer.</summary>
+    public async Task<IReadOnlyList<string>> LightAsync(WallLight light, string? only = null)
     {
         List<Runner> all;
-        lock (_gate) all = [.. _runners.Values];
+        lock (_gate) all = [.. _runners.Values.Where(r => only == null || r.Wall.Id == only)];
         var done = await Task.WhenAll(all.Select(async r =>
         {
             try
