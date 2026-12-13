@@ -58,6 +58,7 @@ public static class OrchestratorApp
         });
         builder.Services.AddSingleton(sp => new PanelHomeService(sp.GetRequiredService<HomeAssistantService>(),
             PanelMigration.HomeFile(paths), sp.GetRequiredService<ILogger<PanelHomeService>>()));
+        builder.Services.AddSingleton<HostAnnouncer>();
         builder.Services.AddSingleton(sp => new PanelAlerts(panels, sp.GetRequiredService<PanelHomeService>(),
             sp.GetRequiredService<PanelWatch>().ReportOf, sp.GetRequiredService<ILogger<PanelAlerts>>()));
         builder.Services.AddSingleton(sp => new WallProcesses(sp.GetRequiredService<WallStore>(), shared, paths,
@@ -69,6 +70,7 @@ public static class OrchestratorApp
         var lender = app.Services.GetRequiredService<PanelLender>();
         var watch = app.Services.GetRequiredService<PanelWatch>();
         processes.PanelsFor = lender.ForStart;
+        _ = app.Services.GetRequiredService<HostAnnouncer>();   // listens from now on
         app.Lifetime.ApplicationStarted.Register(processes.StartAll);
         RunPanels(app, shared, lender, watch);
         app.Lifetime.ApplicationStopping.Register(processes.Dispose);

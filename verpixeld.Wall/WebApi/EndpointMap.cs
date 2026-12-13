@@ -40,5 +40,6 @@ public static class EndpointMap
         app.MapCanvasRotationEndpoints();
         app.MapStateEndpoints();
         app.MapShowEndpoints();
+        app.MapAnnounceEndpoints();
     }
 }

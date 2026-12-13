@@ -106,9 +106,11 @@ public static class ServiceCollectionExtensions
         });
         services.AddSingleton<IDisplayLayoutManager>(sp => sp.GetRequiredService<DisplayLayoutManager>());
 
+        services.AddSingleton<AnnouncementService>();
         services.AddSingleton(sp =>
         {
-            var mix = new ExtensionAudioMixer(sp.GetRequiredService<PixToneOutputService>(), sp.GetRequiredService<ILogger<ExtensionAudioMixer>>());
+            var mix = new ExtensionAudioMixer(sp.GetRequiredService<PixToneOutputService>(),
+                sp.GetRequiredService<AnnouncementService>(), sp.GetRequiredService<ILogger<ExtensionAudioMixer>>());
             sp.GetRequiredService<CanvasManager>().UseExtensionAudio(mix);
             mix.Start();
             return mix;

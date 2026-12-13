@@ -170,9 +170,16 @@ public static class RadioEndpoints
             await alarms.TestAsync(id);
             return Results.Json(new { success = true });
         });
-        app.MapPost("/api/alarms/stop", () =>
+        app.MapPost("/api/alarms/enabled", (bool on) =>
         {
-            alarms.StopRinging();
+            alarms.SwitchAll(on);
+            return Results.Json(new { success = true });
+        });
+        // With player=true the radio the alarm started ends too, not only the climb of the volume.
+        app.MapPost("/api/alarms/stop", async (bool? player) =>
+        {
+            if (player == true) await alarms.StopAsync();
+            else alarms.StopRinging();
             return Results.Json(new { success = true });
         });
 

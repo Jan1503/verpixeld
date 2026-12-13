@@ -1,4 +1,5 @@
 using verpixeld.MediaPlayer;
+using verpixeld.Services;
 
 namespace verpixeld.WebApi;
 
@@ -12,17 +13,24 @@ public static class MusicQueueEndpoints
     public static void MapMusicQueueEndpoints(this WebApplication app)
     {
         var queue = app.Services.GetRequiredService<MusicQueueService>();
+        var search = app.Services.GetRequiredService<MusicSearchService>();
         var group = app.MapGroup("/api/music/queue");
 
         group.MapGet("", () => Results.Json(new ApiResponse<object>(true, queue.Snapshot())));
 
         group.MapPost("", async (MusicQueueAddRequest r) =>
         {
-            if (string.IsNullOrWhiteSpace(r.Url))
-                return Results.Json(new ApiResponse<object>(false, Error: "url is required"));
+            if (string.IsNullOrWhiteSpace(r.Url) && !string.IsNullOrWhiteSpace(r.Query))
+            {
+                if (await search.SearchAndGetUrlAsync(r.Query) is not { } found)
+                    return ApiResponse.Fail($"No results found for \"{r.Query}\"");
+                r = r with { Id = found.Id, Url = found.Url, Title = found.Title, Artist = found.Artist };
+            }
+            if (!Uri.TryCreate(r.Url, UriKind.Absolute, out var address) || address.Scheme is not ("http" or "https"))
+                return ApiResponse.Fail("url (http or https) or query is required");
             var where = r.Where is "now" or "next" ? r.Where : "last";
-            await queue.AddAsync(new MusicQueueService.Item(r.Id ?? "", r.Url, r.Title ?? "Unknown", r.Artist ?? "",
-                r.Duration), where);
+            await queue.AddAsync(new MusicQueueService.Item(r.Id ?? "", address.AbsoluteUri, r.Title ?? "Unknown", r.Artist ?? "",
+                r.Duration, r.Sound), where);
             return Results.Json(new ApiResponse<object>(true, queue.Snapshot()));
         });
 
@@ -52,5 +60,9 @@ public static class MusicQueueEndpoints
     }
 }
 
-public record MusicQueueAddRequest(string Url, string? Id = null, string? Title = null, string? Artist = null,
-    string? Duration = null, string? Where = null);
+/// <param name="Url">What to play: YouTube, or a file.</param>
+/// <param name="Query">Instead of an address: the best hit of the music search.</param>
+/// <param name="Where">now, next or last.</param>
+/// <param name="Sound">Without a picture.</param>
+public record MusicQueueAddRequest(string? Url = null, string? Id = null, string? Title = null, string? Artist = null,
+    string? Duration = null, string? Where = null, string? Query = null, bool Sound = false);

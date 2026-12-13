@@ -8,8 +8,10 @@ public static class HostVersion
     /// <summary>
     ///     Goes up when the HTTP API learns something remote controls rely on.
     ///     1: /api/state, /api/state/events, /api/show, the id of the host.
+    ///     2: alarms, spectrum, queue, shuffle and repeat in the state; /api/announce, /api/identify, /api/spectrum,
+    ///        /api/alarms/enabled, a queue that takes files and searches, "seconds" for toasts.
     /// </summary>
-    public const int Api = 1;
+    public const int Api = 2;
 
     public static string Text { get; } =
         typeof(HostVersion).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion.Split('+')[0];

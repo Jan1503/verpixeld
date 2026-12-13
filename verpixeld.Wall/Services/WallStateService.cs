@@ -12,7 +12,7 @@ namespace verpixeld.Services;
 /// <param name="Lists">Changes when a layout, a favorite, a station or a remembered song does; then read them again.</param>
 public sealed record WallState(
     WallState.LightState Light, string? Layout, IReadOnlyList<WallState.Content> Contents, Show? Show, WallState.MediaState Media,
-    DateTime? SleepUntil, string Lists)
+    DateTime? SleepUntil, WallState.AlarmState Alarm, WallState.SpectrumState Spectrum, string Lists)
 {
     /// <param name="Brightness">In percent; keeps its value while the wall is off.</param>
     /// <param name="NightMode">The schedule for the night runs.</param>
@@ -30,16 +30,29 @@ public sealed record WallState(
     /// <param name="Duration">In seconds; null for what has no end.</param>
     /// <param name="Position">In seconds, at the time <paramref name="PositionAt" />.</param>
     /// <param name="Picture">Changes with the picture under /api/media/current-thumbnail.</param>
+    /// <param name="Shuffle">For the files of a folder, like <paramref name="Repeat" />.</param>
+    /// <param name="Queued">Songs that wait in the queue.</param>
     public sealed record MediaState(
         string State, bool Audio, bool Radio, Station? Station, string? Title, string? Artist, string? Album,
-        double? Duration, double? Position, DateTime? PositionAt, bool Seekable, int Volume, bool Muted, string? Picture);
+        double? Duration, double? Position, DateTime? PositionAt, bool Seekable, int Volume, bool Muted, string? Picture,
+        bool Shuffle = false, bool Repeat = false, int Queued = 0);
+
+    /// <param name="On">At least one alarm is on.</param>
+    /// <param name="Next">When the next one rings.</param>
+    /// <param name="Ringing">The volume still climbs.</param>
+    /// <param name="RangAt">When one rang the last time, since the start of the wall.</param>
+    public sealed record AlarmState(bool On, DateTime? Next, string? Label, bool Ringing, DateTime? RangAt, string? RangLabel);
+
+    /// <param name="Available">An audio panel sends the levels.</param>
+    public sealed record SpectrumState(bool Available, bool On);
 }
 
 /// <summary>Puts <see cref="WallState" /> together. Cheap enough to be asked several times a second.</summary>
 public sealed class WallStateService(
     CanvasManager canvases, INightModeManager night, ILayoutLoaderService loader, LayoutStorageManager layouts,
     ICanvasContentManager contents, ShowService shows, MediaPlayerService media, PixToneOutputService board,
-    RadioService radio, SleepTimerService sleep, FavoritesService favorites, SongLogService songs)
+    RadioService radio, SleepTimerService sleep, FavoritesService favorites, SongLogService songs,
+    AlarmService alarms, MusicQueueService queue, IAudioVisualizerService spectrum)
 {
     public WallState Read()
     {
@@ -51,8 +64,10 @@ public sealed class WallStateService(
                 .OrderBy(c => c.CanvasName, StringComparer.Ordinal)
                 .Select(c => new WallState.Content(c.CanvasName, c.ExtensionDisplayName)).ToList(),
             shows.Current,
-            Media(),
+            Media() with { Shuffle = media.ShuffleMode, Repeat = media.RepeatMode, Queued = queue.Count },
             sleep.Until?.ToUniversalTime(),
+            Alarm(),
+            new WallState.SpectrumState(spectrum.IsRunning || spectrum.ExternalAvailable?.Invoke() == true, spectrum.IsRunning),
             Lists());
     }
 
@@ -62,6 +77,13 @@ public sealed class WallStateService(
         var on = canvases.Brightness > 0.005f;
         var level = on ? canvases.Brightness : night.OwnBrightness;
         return (on, Math.Clamp((int)Math.Round(level * 100), 1, 100), night.GetConfiguration().Enabled);
+    }
+
+    private WallState.AlarmState Alarm()
+    {
+        var next = alarms.Next();
+        return new WallState.AlarmState(alarms.Alarms.Any(a => a.Enabled), next is { } n ? AlarmService.ToUtc(n.At) : null,
+            FirstText(next?.Alarm.Label), alarms.Ringing != null, alarms.Rang?.At, FirstText(alarms.Rang?.Alarm.Label));
     }
 
     private WallState.MediaState Media()
@@ -77,15 +99,16 @@ public sealed class WallStateService(
             var now = radio.Now;
             var station = now.Station is { } s ? new WallState.Station(s.Id, s.Name) : null;
             var name = station?.Name ?? media.RadioStationName;
-            var song = string.IsNullOrWhiteSpace(now.StreamTitle) ? null : now.StreamTitle;
-            return new WallState.MediaState(state, true, true, station, song ?? name, song == null ? null : name, null,
-                null, null, null, false, volume, muted, $"{name}|{song}");
+            var onAir = string.IsNullOrWhiteSpace(now.StreamTitle) ? null : now.StreamTitle;
+            return new WallState.MediaState(state, true, true, station, onAir ?? name, onAir == null ? null : name, null,
+                null, null, null, false, volume, muted, $"{name}|{onAir}");
         }
 
         var tags = media.Metadata;
-        var title = FirstText(tags?.Title, media.CurrentYouTubeInfo?.Title, FileName(media.CurrentAudio), FileName(media.CurrentVideo));
+        var song = queue.Current;
+        var title = FirstText(song?.Title, tags?.Title, media.CurrentYouTubeInfo?.Title, FileName(media.CurrentAudio), FileName(media.CurrentVideo));
         double? duration = media.VideoDuration.TotalSeconds is > 0 and var d ? Math.Round(d, 1) : null;
-        return new WallState.MediaState(state, media.IsAudioPlayback, false, null, title, FirstText(tags?.Artist), FirstText(tags?.Album),
+        return new WallState.MediaState(state, media.IsAudioPlayback, false, null, title, FirstText(song?.Artist, tags?.Artist), FirstText(tags?.Album),
             duration, duration == null ? null : Math.Round(media.VideoPosition.TotalSeconds, 1), duration == null ? null : DateTime.UtcNow,
             duration != null && media.SeekingSupported, volume, muted, $"{title}|{media.CurrentVideo ?? media.CurrentAudio}");
     }

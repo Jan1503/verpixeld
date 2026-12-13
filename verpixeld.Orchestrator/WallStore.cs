@@ -70,7 +70,14 @@ public sealed class WallStore
         get { lock (_gate) return _list.Address; }
     }
 
-    public void SetAddress(string address) => Change(() => _list.Address = address);
+    /// <summary>People opened the page under another address.</summary>
+    public event Action? AddressChanged;
+
+    public void SetAddress(string address)
+    {
+        Change(() => _list.Address = address);
+        AddressChanged?.Invoke();
+    }
 
     public void SetDefault(string id) => Change(() => _list.DefaultWall = _list.Walls[IndexOf(id)].Id);
 

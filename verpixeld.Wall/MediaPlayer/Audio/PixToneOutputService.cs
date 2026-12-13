@@ -176,6 +176,9 @@ public sealed class PixToneOutputService
 
     private volatile bool _panelKick;
 
+    /// <summary>Mixes announcements into everything that goes to the audio panels.</summary>
+    public PcmFilter? Overlay { get; set; }
+
     /// <summary>True while the wall picture should not go to the panels (music, radio).</summary>
     public Func<bool>? SuppressPreview { get; set; }
 
@@ -313,7 +316,7 @@ public sealed class PixToneOutputService
     {
         var hosts = AudioHosts;
         if (hosts.Count == 0) return null;
-        var sender = new PixToneSender(hosts[0]);
+        var sender = new PixToneSender(hosts[0]) { Filter = Overlay };
         foreach (var other in hosts.Skip(1)) sender.AddMirror(other);
         // Boards on Wi-Fi that asked for it get each packet a second time, a little later.
         foreach (var host in hosts)

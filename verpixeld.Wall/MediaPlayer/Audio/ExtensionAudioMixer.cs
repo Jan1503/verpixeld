@@ -26,15 +26,17 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
     private static readonly TimeSpan KeepAlive = TimeSpan.FromSeconds(3);
 
     private readonly PixToneOutputService _vap1;
+    private readonly AnnouncementService _announcements;
     private readonly ExtensionVoiceMixer _voices = new(SampleRate);
     private readonly ConcurrentDictionary<ICanvasAudioSource, byte> _sources = new();
     private readonly CancellationTokenSource _cts = new();
     private bool _loggedIdle;
 
-    public ExtensionAudioMixer(PixToneOutputService vap1, ILogger<ExtensionAudioMixer> log)
+    public ExtensionAudioMixer(PixToneOutputService vap1, AnnouncementService announcements, ILogger<ExtensionAudioMixer> log)
     {
         _log = log;
         _vap1 = vap1;
+        _announcements = announcements;
     }
 
     public void Start()
@@ -129,7 +131,7 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
         _cts.Dispose();
     }
 
-    private bool HasWork() => _voices.HasWork || _sources.Keys.Any(s => s.IsAudible);
+    private bool HasWork() => _announcements.Active || _voices.HasWork || _sources.Keys.Any(s => s.IsAudible);
 
     private async Task Run(CancellationToken ct)
     {
@@ -147,6 +149,8 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
                     sender?.Dispose();
                     sender = null;
                     _voices.Clear();
+                    // Nobody would hear it, and later it would be old.
+                    if (!_vap1.IsSelected) _announcements.Stop();
                     if (!_loggedIdle)
                     {
                         _loggedIdle = true;

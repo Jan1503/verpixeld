@@ -139,6 +139,21 @@ public sealed class StateAndShowEndpointsTests(HostFixture host) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task The_wall_says_its_name_and_toasts_stay_as_long_as_asked()
+    {
+        Assert.True((await host.PostJson("/api/identify")).Success());
+        Assert.True((await host.PostJson("/api/homeassistant/toast", new { message = "Done", seconds = 90 })).Success());
+        Assert.False((await host.PostJson("/api/homeassistant/toast", new { message = "Done", seconds = 0 })).Success());
+    }
+
+    [Fact]
+    public async Task The_queue_takes_addresses_of_files_only()
+    {
+        Assert.False((await host.PostJson("/api/music/queue", new { url = "file:///etc/passwd" })).Success());
+        Assert.False((await host.PostJson("/api/music/queue", new { title = "no address" })).Success());
+    }
+
+    [Fact]
     public void Only_a_jump_of_the_position_is_news()
     {
         var at = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);

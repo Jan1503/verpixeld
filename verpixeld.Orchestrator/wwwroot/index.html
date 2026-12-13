@@ -2988,14 +2988,16 @@
             <div class="settings-group" style="margin-top: 1rem;">
               <h4 class="settings-group-title">HA device</h4>
               <div class="settings-row">
-                <label for="ha-expose-device">Show wall in Home Assistant</label>
+                <label for="ha-expose-device">Register devices over MQTT</label>
                 <label class="toggle-switch">
                   <input type="checkbox" id="ha-expose-device" checked>
                   <span class="toggle-slider"></span>
                 </label>
               </div>
               <p class="settings-hint">
-                The wall appears in Home Assistant (scene, brightness, night-mode schedule, night-active, toasts).
+                The wall and its audio appear in Home Assistant through MQTT. Switch this off if you use the
+                <a href="https://github.com/Jan1503/verpixeld-homeassistant" target="_blank" rel="noopener">verpixeld integration</a>:
+                it shows the same and more, and you would see every wall twice. Its README lists which entity replaces which.
               </p>
               <p class="settings-hint" style="margin-top: 0.5rem;">
                 Night mode times are set under <strong>Schedule</strong>. The HA switch only enables that schedule — it does not dim right now.

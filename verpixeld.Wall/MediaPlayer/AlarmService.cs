@@ -21,6 +21,8 @@ public sealed class AlarmEntry
     public int FadeMinutes { get; set; } = 5;
     public string Label { get; set; } = "";
     public string? LastFired { get; set; }
+    /// <summary>Switched off together with all others; switching them on brings it back.</summary>
+    public bool Held { get; set; }
 
     public AlarmEntry Copy() => (AlarmEntry)MemberwiseClone();
 }
@@ -42,11 +44,15 @@ public sealed class AlarmService
     private readonly object _gate = new();
     private List<AlarmEntry> _alarms = new();
     private CancellationTokenSource? _fade;
+    private string? _rangWith;
 
     public event Action? Changed;
 
     /// <summary>The alarm that is ringing (fading in), or null.</summary>
     public AlarmEntry? Ringing { get; private set; }
+
+    /// <summary>The alarm that rang last since the start, and when.</summary>
+    public (AlarmEntry Alarm, DateTime At)? Rang { get; private set; }
 
     public AlarmService(RadioService radio, PixToneOutputService board, ILogger<AlarmService> log)
     {
@@ -147,10 +153,52 @@ public sealed class AlarmService
         return null;
     }
 
-    public DateTime? NextAny()
+    public DateTime? NextAny() => Next()?.At;
+
+    /// <summary>The alarm that rings next, and when (local time).</summary>
+    public (AlarmEntry Alarm, DateTime At)? Next()
     {
         var now = LocalNow();
-        return Alarms.Select(a => NextFire(a, now)).Where(t => t != null).Min();
+        (AlarmEntry Alarm, DateTime At)? next = null;
+        foreach (var alarm in Alarms)
+            if (NextFire(alarm, now) is { } at && (next is not { } best || at < best.At)) next = (alarm, at);
+        return next;
+    }
+
+    /// <summary>A time of the alarm clock as UTC. A time the clocks skip in spring counts as an hour later.</summary>
+    public static DateTime ToUtc(DateTime local)
+    {
+        local = DateTime.SpecifyKind(local, DateTimeKind.Unspecified);
+        try
+        {
+            var zone = TimeZoneInfo.FindSystemTimeZoneById("Europe/Berlin");
+            return TimeZoneInfo.ConvertTimeToUtc(zone.IsInvalidTime(local) ? local.AddHours(1) : local, zone);
+        }
+        catch (TimeZoneNotFoundException)
+        {
+            return DateTime.SpecifyKind(local, DateTimeKind.Local).ToUniversalTime();
+        }
+    }
+
+    /// <summary>
+    ///     All alarms off, or those on again that were switched off this way. When there are none, the first one, as on
+    ///     the panel.
+    /// </summary>
+    public void SwitchAll(bool on)
+    {
+        lock (_gate)
+        {
+            if (on == _alarms.Exists(a => a.Enabled)) return;
+            var them = _alarms.FindAll(a => on ? a.Held : a.Enabled);
+            if (them.Count == 0)
+            {
+                if (_alarms.Count == 0) _alarms.Add(new AlarmEntry());
+                them.Add(_alarms[0]);
+            }
+            foreach (var alarm in them) (alarm.Enabled, alarm.Held) = (on, !on);
+            Persist();
+        }
+        Changed?.Invoke();
     }
 
     /// <summary>Ring an alarm now (the web page's "test" button).</summary>
@@ -165,6 +213,14 @@ public sealed class AlarmService
         _fade?.Cancel();
         Ringing = null;
         Changed?.Invoke();
+    }
+
+    /// <summary>Ends the alarm, and the radio if it still plays what the alarm started.</summary>
+    public async Task StopAsync()
+    {
+        StopRinging();
+        if (_rangWith != null && _radio.Now.Station?.Id == _rangWith) await _radio.StopAsync();
+        _rangWith = null;
     }
 
     private async Task LoopAsync()
@@ -219,6 +275,7 @@ public sealed class AlarmService
         var cts = new CancellationTokenSource();
         _fade = cts;
         Ringing = a;
+        (Rang, _rangWith) = ((a, DateTime.UtcNow), station.Id);
         Changed?.Invoke();
         var target = Math.Clamp(a.Volume, 5, 100);
         var fade = a.FadeMinutes > 0 && _board.IsSelected;

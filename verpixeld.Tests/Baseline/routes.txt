@@ -1,6 +1,7 @@
 DELETE /api/ai/gallery/{filename}
 DELETE /api/ai/history
 DELETE /api/alarms/{id}
+DELETE /api/announce
 DELETE /api/audio/bluetooth/device/{address}
 DELETE /api/canvas/{canvasName}/effects/{index:int}
 DELETE /api/drawings
@@ -139,11 +140,13 @@ POST /api/ai/generate
 POST /api/ai/schedule
 POST /api/ai/schedule/run
 POST /api/alarms
+POST /api/alarms/enabled
 POST /api/alarms/stop
 POST /api/alarms/{id}/test
 POST /api/alert/configure
 POST /api/alert/dismiss
 POST /api/alert/trigger
+POST /api/announce
 POST /api/audio/bluetooth/connect/{address}
 POST /api/audio/bluetooth/disconnect/{address}
 POST /api/audio/bluetooth/pair/{address}
@@ -199,6 +202,7 @@ POST /api/history/{index:int}/favorite
 POST /api/history/{index:int}/play
 POST /api/homeassistant/notify
 POST /api/homeassistant/toast
+POST /api/identify
 POST /api/image
 POST /api/layout/apply/{profileName}
 POST /api/layout/assign
@@ -280,6 +284,7 @@ POST /api/show
 POST /api/sleep
 POST /api/songs/save
 POST /api/songs/saved
+POST /api/spectrum
 POST /api/system/reboot
 POST /api/system/restart-render
 POST /api/visualizer/start

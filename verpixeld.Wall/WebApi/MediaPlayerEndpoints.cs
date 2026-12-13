@@ -18,6 +18,7 @@ public static class MediaPlayerEndpoints
     {
         Log = app.Services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(MediaPlayerEndpoints));
         var mediaService = app.Services.GetRequiredService<MediaPlayerService>();
+        var queue = app.Services.GetRequiredService<MusicQueueService>();
         var favoritesService = app.Services.GetRequiredService<FavoritesService>();
         var alertService = app.Services.GetRequiredService<AlertService>();
         var board = app.Services.GetRequiredService<verpixeld.MediaPlayer.Audio.PixToneOutputService>();
@@ -912,6 +913,7 @@ public static class MediaPlayerEndpoints
         // Works even when stopped - just need a playlist
         group.MapPost("/next", async () =>
         {
+            if (queue.TryNext()) return Results.Json(new { success = true, message = "Next song of the queue" });
             if (mediaService.AudioPlaylist.Count == 0)
                 return Results.Json(new { success = false, message = "No audio playlist. Play an audio file first." });
 

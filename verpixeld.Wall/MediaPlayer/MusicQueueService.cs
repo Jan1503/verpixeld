@@ -1,7 +1,7 @@
 namespace verpixeld.MediaPlayer;
 
 /// <summary>
-///     One queue of songs (YouTube Music through the music search) for every panel. It used to live in the
+///     One queue of songs (YouTube Music through the music search, or addresses of files) for every panel. It used to live in the
 ///     reTerminal's panel service; here the reTerminal, the P4 panel and the web UI share it. When a song the
 ///     queue started ends by itself (stopped near its end) the next one plays; Stop ends the queue run, and
 ///     Play after that stop starts the last queue song again.
@@ -9,7 +9,8 @@ namespace verpixeld.MediaPlayer;
 [LogTag("QUEUE")]
 public sealed class MusicQueueService
 {
-    public sealed record Item(string Id, string Url, string Title, string Artist, string? Duration);
+    /// <param name="Sound">Always without a picture, also when songs play as video.</param>
+    public sealed record Item(string Id, string Url, string Title, string Artist, string? Duration, bool Sound = false);
 
     private readonly MediaPlayerService _media;
     private readonly ILogger<MusicQueueService> _log;
@@ -182,8 +183,7 @@ public sealed class MusicQueueService
         string? why = null;
         try
         {
-            _media.NextBoardTitle = Audio.PanelTitle.WithArtist(item.Artist, item.Title);
-            ok = await _media.PlayYouTubeVideoAsync(item.Url, false, !Video);
+            ok = await StartAsync(item);
             if (!ok) why = _media.LastPlaybackError ?? "playback failed";
         }
         catch (Exception ex)
@@ -207,6 +207,21 @@ public sealed class MusicQueueService
             await Task.Delay(1500);
             await PlayNextAsync();
         }
+    }
+
+    private async Task<bool> StartAsync(Item item)
+    {
+        var sound = item.Sound || !Video;
+        if (YouTubeService.IsYouTubeUrl(item.Url))
+        {
+            _media.NextBoardTitle = Audio.PanelTitle.WithArtist(item.Artist, item.Title);
+            return await _media.PlayYouTubeVideoAsync(item.Url, false, sound);
+        }
+        var name = item.Title.Replace('/', '-').Replace('\\', '-');
+        _media.LastPlaybackError = null;
+        if (sound) await _media.PlayNetworkAudioAsync(item.Url, "Stream", name);
+        else await _media.PlayNetworkVideoAsync(item.Url, "Stream", name, new Uri(item.Url).Scheme, false);
+        return _media.IsRunning || _media.LastPlaybackError == null;
     }
 
     /// <summary>Watches the player: a queue song that stopped by itself near its end moves the queue on.</summary>

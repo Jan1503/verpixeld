@@ -119,7 +119,15 @@ public sealed class OrchestratorTests : IAsyncLifetime
         Assert.Equal(32, ((string)host["id"]!).Length);
         Assert.Contains((string)host["id"]!, await File.ReadAllTextAsync(Path.Combine(Root, "Config", "orchestrator.json")));
         Assert.StartsWith("20", (string)host["version"]!);
-        Assert.True((int)host["api"]! >= 1);
+        Assert.True((int)host["api"]! >= 2);
+
+        // What Home Assistant is told once somebody opened the page.
+        var store = new WallStore(new InstallPaths(Root));
+        if (store.Address == null) Assert.Null(HostAnnouncer.Message(store));
+        store.SetAddress("https://wall.test:5001");
+        var (topic, text) = HostAnnouncer.Message(store)!.Value;
+        Assert.Equal($"verpixeld/host/{(string)host["id"]!}", topic);
+        Assert.Equal("https://wall.test:5001", (string)JsonNode.Parse(text)!["url"]!);
 
         using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         await using var stream = await _http.GetStreamAsync("/wall/hallway/api/state/events", cancel.Token);

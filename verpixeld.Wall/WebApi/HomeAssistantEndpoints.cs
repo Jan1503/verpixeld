@@ -13,6 +13,7 @@ public static class HomeAssistantEndpoints
 {
     public static void MapHomeAssistantEndpoints(this WebApplication app)
     {
+        var toasts = app.Services.GetRequiredService<HaToastService>();
         var homeAssistant = app.Services.GetRequiredService<HomeAssistantService>();
         app.MapGet("/api/homeassistant/status", () =>
             Results.Json(new ApiResponse<object>(true, new
@@ -62,6 +63,12 @@ public static class HomeAssistantEndpoints
                 var notificationId = root.TryGetProperty("notificationId", out var id) ? id.GetString() : null;
                 if (string.IsNullOrWhiteSpace(message))
                     return ApiResponse.Fail("message is required");
+                if (root.TryGetProperty("seconds", out var d) && d.ValueKind == JsonValueKind.Number)
+                {
+                    if (d.GetDouble() is not (>= 1 and <= 3600)) return ApiResponse.Fail("seconds: 1 to 3600");
+                    notificationId ??= Guid.NewGuid().ToString("N");
+                    toasts.KeepFor(notificationId, TimeSpan.FromSeconds(d.GetDouble()));
+                }
                 HomeAssistantBridge.RaiseNotification(title ?? "Home Assistant", message, notificationId, severity);
                 return ApiResponse.Ok(new { title, message, severity }, "Toast queued");
             }

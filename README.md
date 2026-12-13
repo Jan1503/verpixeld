@@ -934,7 +934,10 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/radio/stations` | Saved radio stations, the same on all walls (also `POST`, `PUT /{id}`, `DELETE /{id}`, `/{id}/play`, `/{id}/move`) |
 | `GET` | `/api/radio/search` | Radio Browser search (`name`, `tag`, `country`, `order`) |
 | `GET` | `/api/radio/now` | Station, song title, earlier songs, sleep timer |
-| `GET`/`POST` | `/api/alarms` | Radio alarms (`DELETE /{id}`, `/{id}/test`, `/stop`) |
+| `GET`/`POST` | `/api/alarms` | Radio alarms (`DELETE /{id}`, `/{id}/test`, `/stop`, `/stop?player=true` ends the radio too, `/enabled?on=false` switches all off and `on=true` those back on) |
+| `POST` / `DELETE` | `/api/announce` | A sound file over what plays: `{url, volume}`. Music, film or radio gets quiet, goes on and is loud again afterwards. Needs an audio panel; `DELETE` ends it |
+| `POST` | `/api/spectrum?on=true` | Wall spectrum on or off |
+| `POST` | `/api/identify` | The wall shows its name for some seconds |
 | `GET` | `/api/songs` | Songs heard on the radio and remembered (`POST /save`) |
 | `GET`/`POST` | `/api/sleep` | Sleep timer (`minutes=`; 0 = off) |
 | `POST` | `/api/media/scale-filter` | Set the video scaling algorithm |
@@ -968,6 +971,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/voice/trigger` | Manual push-to-talk trigger |
 | `POST` | `/api/music/search` | Search YouTube Music (songs or music videos) |
 | `POST` | `/api/music/play` | Play a music search result or search-and-play by query |
+| `GET`/`POST` | `/api/music/queue` | Songs that wait. Add one with `{url, title, artist, where, sound}` (YouTube or a file; `where`: `now`, `next`, `last`) or `{query, where}`; `DELETE /{index}`, `/clear`, `/skip`, `/video?on=` |
 | `GET` | `/api/audio/status` | Audio output and Bluetooth status |
 | `GET` | `/api/logs` | Recent console log entries (`count=`; `/poll?since=` for the new ones) |
 | `GET` | `/api/preview/stream` | MJPEG live stream of the LED matrix output |
@@ -987,7 +991,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/homeassistant/status` | HA connection, entity count, MQTT device snapshot |
 | `PUT` | `/api/homeassistant/access` | Address and token for all walls (`enabled`, `baseUrl`, `token`; what is missing stays) |
 | `GET` | `/api/homeassistant/entities` | Known HA entities (`?q=` / `?domain=`) |
-| `POST` | `/api/homeassistant/toast` | Queue a wall toast (does not go through HA) |
+| `POST` | `/api/homeassistant/toast` | Queue a wall toast (does not go through HA): `{message, title, severity, seconds}` |
 | `POST` | `/api/homeassistant/notify` | Same overlay as MQTT `notify.verpixeld_wall` (REST / `notify.rest`) |
 | `GET` | `/api/panel/home` | Rooms for the panels (`/area?id=`, `/detectors`, `/door`, `/door.jpg`) |
 | `GET` | `/api/panel/home/alert` | Doorbell or smoke alarm now (`POST /test?kind=ring\|smoke`, `POST /dismiss`) |

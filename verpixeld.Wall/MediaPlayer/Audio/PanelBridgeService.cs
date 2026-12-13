@@ -375,27 +375,32 @@ public sealed class PanelBridgeService
     }
 
     /// <summary>The wall spectrum from the board's FFT, on the canvas used last, else Main, else the first.</summary>
-    private async Task ToggleVisualizerAsync()
+    private Task ToggleVisualizerAsync() => SetVisualizerAsync(!_visualizer.IsRunning);
+
+    /// <summary>Returns whether it is now as asked.</summary>
+    public async Task<bool> SetVisualizerAsync(bool on)
     {
-        if (_visualizer.IsRunning)
+        if (on == _visualizer.IsRunning) return true;
+        if (!on)
         {
             await _visualizer.StopAsync();
             _log.LogInformation("Wall spectrum off");
-            return;
+            return true;
         }
         var canvases = _layoutManager.GetAllCanvases()
-            .Where(c => c.Canvas != null && !SystemOverlayCanvases.IsSystem(c.Name)).ToList();
+            .Where(c => c.Canvas != null && !SystemOverlayCanvases.IsSystem(c.Name) && c.Name != ShowService.CanvasName).ToList();
         if (canvases.Count == 0)
         {
             _log.LogInformation("No canvas for the spectrum");
-            return;
+            return false;
         }
         var pick = canvases.FirstOrDefault(c => c.Name == _visualCanvas);
         if (pick.Canvas == null) pick = canvases.FirstOrDefault(c => c.Name == "Main");
         if (pick.Canvas == null) pick = canvases[0];
         _visualCanvas = pick.Name;
         var ok = await _visualizer.StartAsync(pick.Canvas, pick.Name);
-        Console.WriteLine(ok ? $"[PANEL] Wall spectrum on {pick.Name}" : "[PANEL] Wall spectrum could not start");
+        _log.LogInformation("Wall spectrum {State} {Canvas}", ok ? "on" : "could not start on", pick.Name);
+        return ok;
     }
 
     /// <summary>

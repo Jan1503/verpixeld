@@ -31,7 +31,8 @@ public sealed class HaToastService : IDisposable
     private int _width;
     private int _height;
     private readonly object _lock = new();
-    private readonly Queue<HaNotification> _queue = new();
+    private readonly Queue<(HaNotification Note, TimeSpan? Duration, bool Always)> _queue = new();
+    private readonly Dictionary<string, TimeSpan> _durations = [];
 
     private Canvas? _canvas;
     private SKBitmap? _bitmap;
@@ -70,8 +71,28 @@ public sealed class HaToastService : IDisposable
         }
     }
 
+    /// <summary>Shows a message for as long as asked, also where toasts are switched off.</summary>
+    public void Show(string title, string message, TimeSpan duration)
+    {
+        lock (_lock)
+        {
+            if (_disposed) return;
+            _queue.Enqueue((new HaNotification(title, message, null, "info"), duration, true));
+            if (!_showing) ShowNext();
+        }
+    }
+
+    /// <summary>The notification with this id, which is about to come, stays this long.</summary>
+    public void KeepFor(string notificationId, TimeSpan duration)
+    {
+        lock (_lock) _durations[notificationId] = duration;
+    }
+
     private void OnNotification(HaNotification n)
     {
+        TimeSpan? duration = null;
+        lock (_lock)
+            if (n.NotificationId is { } id && _durations.Remove(id, out var asked)) duration = asked;
         if (_disposed) return;
         var opts = SnapshotToast();
         if (!opts.Enabled)
@@ -83,7 +104,7 @@ public sealed class HaToastService : IDisposable
         _log.LogInformation("event \"{Title}\": {Message}", n.Title, n.Message);
         lock (_lock)
         {
-            _queue.Enqueue(n);
+            _queue.Enqueue((n, duration, false));
             if (!_showing) ShowNext();
         }
     }
@@ -98,12 +119,11 @@ public sealed class HaToastService : IDisposable
                 return;
             }
 
-            var n = _queue.Dequeue();
+            var (n, wanted, always) = _queue.Dequeue();
             var opts = SnapshotToast();
-            if (!opts.Enabled)
+            if (!opts.Enabled && !always)
             {
-                _queue.Clear();
-                Hide();
+                ShowNext();
                 return;
             }
 
@@ -160,7 +180,7 @@ public sealed class HaToastService : IDisposable
                 _canvas.SubmitCompletedFrame(_bitmap!);
             }
 
-            var duration = Math.Clamp(opts.DurationMs, 1000, 60_000);
+            var duration = wanted is { } time ? (int)time.TotalMilliseconds : Math.Clamp(opts.DurationMs, 1000, 60_000);
             _timer?.Dispose();
             _timer = new System.Threading.Timer(_ =>
             {
