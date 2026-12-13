@@ -148,6 +148,7 @@ Dated from the public GitHub history so you can follow what landed when. Newest 
 - For programs: `POST /api/walls/light` with any of `{"on": false, "brightness": 40, "nightMode": true}`. The answer names the walls that could not be reached.
 - **Old copies go.** Once `Config/shared.json` and `Config/panels.json` exist, the next start removes what the walls still have of it in `Data/Walls/<id>/`: access data of Home Assistant and the AI services, network shares with their key, the panel list, rooms and door, and the list of radio stations. The files of the version before the split (directly in `Config/` and `Data/`) stay.
 - **Analog Clock in 14 styles** (CanvasManagement): station clock, diver, chronograph, neon, skeleton, radar, planets and more, readable from 32 pixels up.
+- **A coral reef and a wood fire** (CanvasManagement): the aquarium is drawn anew and follows the time of day; the new Fireplace burns with simulated flames and crackles on the wall's audio panel.
 - **Cover pictures of 4K films** need a sixth of the memory they did, and each is made once, however many panels ask for it.
 - The web page lost about 3,300 lines nobody used any more, among them the old layouts page the Studio replaced.
 

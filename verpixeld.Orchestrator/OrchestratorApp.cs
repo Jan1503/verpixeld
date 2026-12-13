@@ -119,7 +119,7 @@ public static class OrchestratorApp
 
     private static void Listen(KestrelServerOptions options, IPAddress address, WebServerOptions server, X509Certificate2? certificate)
     {
-        // HTTP/1.1 only to avoid a warning
+        // Without TLS browsers speak HTTP/1.1 only.
         options.Listen(address, server.HttpPort, o => o.Protocols = HttpProtocols.Http1);
         Console.WriteLine($"[SERVER] HTTP enabled on port {server.HttpPort}");
         if (certificate == null)
@@ -131,7 +131,9 @@ public static class OrchestratorApp
         }
         options.Listen(address, server.HttpsPort, o =>
         {
-            o.Protocols = HttpProtocols.Http1;
+            // HTTP/2: with HTTP/1.1 a browser opens six connections to a host, all its tabs together. Every page
+            // keeps one or two for events and the live picture, so a few open tabs froze all of them.
+            o.Protocols = HttpProtocols.Http1AndHttp2;
             o.UseHttps(https =>
             {
                 https.ServerCertificate = certificate;

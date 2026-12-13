@@ -23,6 +23,11 @@ public class CertificateService
     /// <summary>The currently loaded certificate (null if unavailable).</summary>
     public X509Certificate2? CurrentCertificate { get; private set; }
 
+    // In memory only; Windows cannot serve TLS with such a key.
+    private static readonly X509KeyStorageFlags KeyStorage = OperatingSystem.IsWindows()
+        ? X509KeyStorageFlags.UserKeySet
+        : X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet;
+
     public CertificateService(string certPath, string? password = null)
     {
         CertificatePath = certPath;
@@ -57,9 +62,8 @@ public class CertificateService
         try
         {
             // Load with exportable flag - critical for Linux/Raspberry Pi
-            var flags = X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet;
             var certificate = X509CertificateLoader.LoadPkcs12FromFile(
-                certPath, CertificatePassword, flags);
+                certPath, CertificatePassword, KeyStorage);
 
             Console.WriteLine($"[CERT] Loaded: {certificate.Subject}");
             Console.WriteLine($"[CERT] Has private key: {certificate.HasPrivateKey}");
@@ -79,7 +83,7 @@ public class CertificateService
                 return X509CertificateLoader.LoadPkcs12FromFile(
                     certPath,
                     CertificatePassword,
-                    X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                    KeyStorage);
             }
             catch (Exception ex2)
             {
@@ -126,7 +130,7 @@ public class CertificateService
             testCert = X509CertificateLoader.LoadPkcs12(
                 pfxBytes,
                 password,
-                X509KeyStorageFlags.MachineKeySet | X509KeyStorageFlags.EphemeralKeySet);
+                KeyStorage);
         }
         catch (CryptographicException ex)
         {

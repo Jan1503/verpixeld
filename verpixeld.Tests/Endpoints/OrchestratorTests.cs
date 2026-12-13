@@ -22,7 +22,7 @@ public sealed class OrchestratorTests : IAsyncLifetime
     {
         Write("app/appsettings.json", """
             { "App": { "OutputMode": "simulation", "SimulationMode": true, "DisplayWidth": 256, "DisplayHeight": 128 },
-              "WebServer": { "HttpPort": 0, "EnableHttps": false } }
+              "WebServer": { "HttpPort": 0, "HttpsPort": 0, "EnableHttps": true } }
             """);
         Write("root/Config/appsettings.json", """{ "App": { "DisplayWidth": 512 } }""");
         Write("root/Data/Layouts/Evening.json", "{ \"Name\": \"Evening\" }");
@@ -36,7 +36,8 @@ public sealed class OrchestratorTests : IAsyncLifetime
         _app = OrchestratorApp.Create(new InstallPaths(Root), Path.Combine(_dir, "app"),
             Path.Combine(AppContext.BaseDirectory, "verpixeld.Wall.dll"), new LogService(), address: IPAddress.Loopback);
         await _app.StartAsync();
-        _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(_app.Urls.First()) };
+        _http = new HttpClient(new HttpClientHandler { AllowAutoRedirect = false }) { BaseAddress = new Uri(_app.Urls.First(u => u.StartsWith("http:"))) };
+        _http.DefaultRequestHeaders.Add("X-Allow-HTTP", "1");
     }
 
     public async Task DisposeAsync()
@@ -227,6 +228,36 @@ public sealed class OrchestratorTests : IAsyncLifetime
     }
 
     /// <summary>A panel learns where to reach the API from its wall; the default one without its name, as ever.</summary>
+    /// <summary>A browser has six connections per host over HTTP/1.1; every open page keeps one for its events.</summary>
+    [Fact]
+    public async Task Many_open_pages_share_one_connection()
+    {
+        await AllRun(2);
+        var connections = 0;
+        using var http = new HttpClient(new SocketsHttpHandler
+        {
+            SslOptions = { RemoteCertificateValidationCallback = (_, _, _, _) => true },
+            PlaintextStreamFilter = (context, _) =>
+            {
+                Interlocked.Increment(ref connections);
+                return ValueTask.FromResult(context.PlaintextStream);
+            }
+        })
+        {
+            BaseAddress = new Uri(_app.Urls.First(u => u.StartsWith("https:"))),
+            DefaultRequestVersion = HttpVersion.Version20,
+            DefaultVersionPolicy = HttpVersionPolicy.RequestVersionExact,
+            Timeout = TimeSpan.FromSeconds(20)
+        };
+        var streams = new List<Stream>();
+        for (var i = 0; i < 12; i++) streams.Add(await http.GetStreamAsync("/wall/hallway/api/audio/events"));
+        Assert.True((await http.GetAsync("/wall/hallway/api/status")).IsSuccessStatusCode);
+        // A body has to get through as well.
+        Assert.True((await http.PostAsJsonAsync("/api/walls/light", new { brightness = 40 })).IsSuccessStatusCode);
+        Assert.Equal(1, connections);
+        foreach (var stream in streams) stream.Dispose();
+    }
+
     [Fact]
     public async Task The_address_people_use_is_kept()
     {

@@ -34,7 +34,7 @@ public sealed class WallForwarder(WallProcesses processes)
         }
 
         using var request = new HttpRequestMessage(new HttpMethod(context.Request.Method), $"http://127.0.0.1:{port}{target}");
-        if (context.Request.ContentLength > 0 || context.Request.Headers.ContainsKey("Transfer-Encoding"))
+        if (context.Request.ContentLength != 0 && context.Features.Get<IHttpRequestBodyDetectionFeature>()?.CanHaveBody == true)
             request.Content = new StreamContent(context.Request.Body);
         foreach (var (key, value) in context.Request.Headers)
             if (!HopHeaders.Contains(key) && !request.Headers.TryAddWithoutValidation(key, value.ToArray()))

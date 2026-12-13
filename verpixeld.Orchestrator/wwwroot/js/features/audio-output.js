@@ -38,9 +38,8 @@ async function initAudioOutput() {
  * This provides instant volume/sink change notifications without polling
  */
 function connectAudioSSE() {
-  if (audioEventSource) {
-    audioEventSource.close();
-  }
+  disconnectAudioSSE();
+  if (document.hidden) return;   // comes back with the page
   
   try {
     audioEventSource = new EventSource(`${API_BASE}/api/audio/events`);
@@ -52,7 +51,7 @@ function connectAudioSSE() {
     
     audioEventSource.onerror = () => {
       // Connection error - will auto-retry, or reconnect manually if closed
-      if (audioEventSource.readyState === EventSource.CLOSED) {
+      if (audioEventSource?.readyState === EventSource.CLOSED) {
         setTimeout(connectAudioSSE, 5000);
       }
     };
@@ -60,6 +59,21 @@ function connectAudioSSE() {
     // SSE not supported or connection failed - fall back to manual refresh
   }
 }
+
+function disconnectAudioSSE() {
+  audioEventSource?.close();
+  audioEventSource = null;
+}
+
+// A page nobody looks at holds no connection: without HTTPS a browser has only six of them for all its tabs.
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) {
+    disconnectAudioSSE();
+  } else {
+    connectAudioSSE();
+    refreshAudioStatusSilent();
+  }
+});
 
 /**
  * Refresh audio status silently (no loading indicator, no console spam)
