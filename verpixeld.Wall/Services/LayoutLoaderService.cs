@@ -46,6 +46,9 @@ public class LayoutLoaderService : ILayoutLoaderService
     public string? CurrentLayoutName { get; private set; }
 
     /// <inheritdoc />
+    public event Action<string>? Loaded;
+
+    /// <inheritdoc />
     public void SetCurrentLayoutName(string? name) => CurrentLayoutName = string.IsNullOrWhiteSpace(name) ? null : name;
 
     /// <summary>
@@ -125,6 +128,7 @@ public class LayoutLoaderService : ILayoutLoaderService
             CurrentLayoutName = layout.Name;
             Console.WriteLine($"[{source}] Successfully loaded '{layout.Name}' " +
                               $"(canvases: {result.CanvasesRestored}, filters: {result.FiltersRestored})");
+            Loaded?.Invoke(source);
             return result;
         }
         catch (Exception ex)
@@ -308,5 +312,9 @@ public interface ILayoutLoaderService
     void SetCurrentLayoutName(string? name);
 
     Canvas? PrimaryCanvas { get; }
+
+    /// <summary>A layout was loaded; says who asked for it (API, HA, SCHEDULER, PLAYLIST, STARTUP).</summary>
+    event Action<string>? Loaded;
+
     Task<LayoutLoadResult> LoadLayoutAsync(SavedLayout layout, string source = "LAYOUT");
 }

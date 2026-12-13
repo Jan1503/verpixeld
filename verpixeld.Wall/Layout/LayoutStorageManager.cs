@@ -28,6 +28,9 @@ public class LayoutStorageManager
         _layoutsDirectory = layoutsDirectory ?? AppPaths.LayoutsDir;
     }
 
+    /// <summary>When a layout was last saved or removed (the files are replaced, never rewritten in place).</summary>
+    public DateTime Changed => Directory.GetLastWriteTimeUtc(_layoutsDirectory);
+
     /// <summary>
     ///     Saves a layout configuration to disk
     /// </summary>

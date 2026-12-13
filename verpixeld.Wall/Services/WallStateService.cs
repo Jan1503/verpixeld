@@ -1,0 +1,112 @@
+using CanvasManagement;
+using verpixeld.Hardware;
+using verpixeld.Interfaces;
+using verpixeld.Layout;
+using verpixeld.MediaPlayer;
+using verpixeld.MediaPlayer.Audio;
+
+namespace verpixeld.Services;
+
+/// <summary>Everything a remote control needs to know about a wall, in one piece.</summary>
+/// <param name="Layout">The saved layout on display; null when what is on display was never saved.</param>
+/// <param name="Lists">Changes when a layout, a favorite, a station or a remembered song does; then read them again.</param>
+public sealed record WallState(
+    WallState.LightState Light, string? Layout, IReadOnlyList<WallState.Content> Contents, Show? Show, WallState.MediaState Media,
+    DateTime? SleepUntil, string Lists)
+{
+    /// <param name="Brightness">In percent; keeps its value while the wall is off.</param>
+    /// <param name="NightMode">The schedule for the night runs.</param>
+    /// <param name="NightActive">It is night for that schedule.</param>
+    public sealed record LightState(bool On, int Brightness, bool NightMode, bool NightActive);
+
+    public sealed record Content(string Canvas, string? Extension);
+
+    public sealed record Station(string Id, string Name);
+
+    /// <param name="State">idle, playing or paused.</param>
+    /// <param name="Audio">Sound without a picture.</param>
+    /// <param name="Station">Set while the radio plays a saved station.</param>
+    /// <param name="Title">The song on the radio, the name in the tags or that of the file.</param>
+    /// <param name="Duration">In seconds; null for what has no end.</param>
+    /// <param name="Position">In seconds, at the time <paramref name="PositionAt" />.</param>
+    /// <param name="Picture">Changes with the picture under /api/media/current-thumbnail.</param>
+    public sealed record MediaState(
+        string State, bool Audio, bool Radio, Station? Station, string? Title, string? Artist, string? Album,
+        double? Duration, double? Position, DateTime? PositionAt, bool Seekable, int Volume, bool Muted, string? Picture);
+}
+
+/// <summary>Puts <see cref="WallState" /> together. Cheap enough to be asked several times a second.</summary>
+public sealed class WallStateService(
+    CanvasManager canvases, INightModeManager night, ILayoutLoaderService loader, LayoutStorageManager layouts,
+    ICanvasContentManager contents, ShowService shows, MediaPlayerService media, PixToneOutputService board,
+    RadioService radio, SleepTimerService sleep, FavoritesService favorites, SongLogService songs)
+{
+    public WallState Read()
+    {
+        var (on, brightness, schedule) = Light(canvases, night);
+        return new WallState(
+            new WallState.LightState(on, brightness, schedule, schedule && night.GetStatus().isActive),
+            loader.CurrentLayoutName,
+            contents.GetAllContents().Where(c => c.CanvasName != ShowService.CanvasName)
+                .OrderBy(c => c.CanvasName, StringComparer.Ordinal)
+                .Select(c => new WallState.Content(c.CanvasName, c.ExtensionDisplayName)).ToList(),
+            shows.Current,
+            Media(),
+            sleep.Until?.ToUniversalTime(),
+            Lists());
+    }
+
+    /// <summary>Switched on or not, the level in percent (kept while off), and whether the schedule runs.</summary>
+    public static (bool On, int Brightness, bool Schedule) Light(CanvasManager canvases, INightModeManager night)
+    {
+        var on = canvases.Brightness > 0.005f;
+        var level = on ? canvases.Brightness : night.OwnBrightness;
+        return (on, Math.Clamp((int)Math.Round(level * 100), 1, 100), night.GetConfiguration().Enabled);
+    }
+
+    private WallState.MediaState Media()
+    {
+        var volume = board.IsSelected ? board.Volume : (int)Math.Round(media.Volume * 100);
+        var muted = board.IsSelected ? board.Muted : media.IsMuted;
+        if (!media.IsRunning)
+            return new WallState.MediaState("idle", false, false, null, null, null, null, null, null, null, false, volume, muted, null);
+
+        var state = media.IsPaused ? "paused" : "playing";
+        if (media.IsRadioPlaying)
+        {
+            var now = radio.Now;
+            var station = now.Station is { } s ? new WallState.Station(s.Id, s.Name) : null;
+            var name = station?.Name ?? media.RadioStationName;
+            var song = string.IsNullOrWhiteSpace(now.StreamTitle) ? null : now.StreamTitle;
+            return new WallState.MediaState(state, true, true, station, song ?? name, song == null ? null : name, null,
+                null, null, null, false, volume, muted, $"{name}|{song}");
+        }
+
+        var tags = media.Metadata;
+        var title = FirstText(tags?.Title, media.CurrentYouTubeInfo?.Title, FileName(media.CurrentAudio), FileName(media.CurrentVideo));
+        double? duration = media.VideoDuration.TotalSeconds is > 0 and var d ? Math.Round(d, 1) : null;
+        return new WallState.MediaState(state, media.IsAudioPlayback, false, null, title, FirstText(tags?.Artist), FirstText(tags?.Album),
+            duration, duration == null ? null : Math.Round(media.VideoPosition.TotalSeconds, 1), duration == null ? null : DateTime.UtcNow,
+            duration != null && media.SeekingSupported, volume, muted, $"{title}|{media.CurrentVideo ?? media.CurrentAudio}");
+    }
+
+    /// <summary>A mark of everything that can be picked from a list.</summary>
+    private string Lists()
+    {
+        var mark = new HashCode();
+        mark.Add(layouts.Changed);
+        foreach (var f in favorites.Favorites) { mark.Add(f.Id); mark.Add(f.Name); }
+        foreach (var s in radio.Stations) { mark.Add(s.Id); mark.Add(s.Name); }
+        foreach (var s in songs.SavedSongs) { mark.Add(s.Title); mark.Add(s.Source); }
+        return ((uint)mark.ToHashCode()).ToString("x8");
+    }
+
+    private static string? FirstText(params string?[] texts) => texts.FirstOrDefault(t => !string.IsNullOrWhiteSpace(t));
+
+    private static string? FileName(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return null;
+        var bare = path.Contains("://") ? path.Split('?')[0] : path;
+        return bare[(bare.LastIndexOfAny(['/', '\\']) + 1)..];
+    }
+}

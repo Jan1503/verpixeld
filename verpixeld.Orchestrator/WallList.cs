@@ -10,6 +10,9 @@ public sealed class WallList
 {
     public int Version { get; set; } = 1;
 
+    /// <summary>Tells this installation from others, whatever its address is. Made once.</summary>
+    public string HostId { get; set; } = "";
+
     /// <summary>Answers requests that name no wall. The wall itself does not know.</summary>
     public string DefaultWall { get; set; } = "";
 

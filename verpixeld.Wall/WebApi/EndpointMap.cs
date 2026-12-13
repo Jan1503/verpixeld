@@ -38,5 +38,7 @@ public static class EndpointMap
         app.MapGeoEndpoints();
         app.MapPlaylistEndpoints();
         app.MapCanvasRotationEndpoints();
+        app.MapStateEndpoints();
+        app.MapShowEndpoints();
     }
 }

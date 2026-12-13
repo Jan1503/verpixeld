@@ -48,12 +48,11 @@ public static class InternalEndpoints
 
         WallStatus Status()
         {
-            var on = canvases.Brightness > 0.005f;
-            var level = on ? canvases.Brightness : night.OwnBrightness;
+            var (on, brightness, schedule) = WallStateService.Light(canvases, night);
             return new WallStatus(output.Width, output.Height, Math.Round(render.CurrentFps, 1), output.Mode,
                 output.Mode == "network" ? output.Network.StreamTargets().Select(p => p.Host).ToList() : [],
                 panels.Panels,
-                new WallLight(on, Math.Clamp((int)Math.Round(level * 100), 1, 100), night.GetConfiguration().Enabled));
+                new WallLight(on, brightness, schedule));
         }
     }
 }

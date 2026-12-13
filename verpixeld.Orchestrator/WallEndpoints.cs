@@ -19,6 +19,7 @@ public static class WallEndpoints
 
         app.MapGet("/api/walls", () => ApiResponse.Ok(new
         {
+            host = new { id = store.HostId, version = HostVersion.Text, api = HostVersion.Api },
             inContainer = InstallPaths.RunningInContainer(),   // decides what a restart from here means
             walls = store.All.Select(w =>
             {

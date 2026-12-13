@@ -144,6 +144,7 @@ public static class Program
         TryStop(() => sp.GetRequiredService<HaWallDevice>().Dispose());
         TryStop(() => sp.GetRequiredService<HaAudioDevice>().Dispose());
         TryStop(() => sp.GetRequiredService<HaToastService>().Dispose());
+        TryStop(() => sp.GetRequiredService<ShowService>().Dispose());
         TryStop(() => sp.GetRequiredService<ILayoutScheduleManager>().Stop());
         TryStop(() => sp.GetRequiredService<NightModeManager>().Dispose());
         TryStop(() => sp.GetRequiredService<AlertService>().Dispose());

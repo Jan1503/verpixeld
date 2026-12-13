@@ -16,6 +16,7 @@ DELETE /api/media/videos/{*filename}
 DELETE /api/music/queue/{index:int}
 DELETE /api/radio/recent
 DELETE /api/schedule/{scheduleName}
+DELETE /api/show
 DELETE /api/songs/history
 DELETE /api/songs/saved/{id}
 GET /api/ai/gallery
@@ -118,8 +119,11 @@ GET /api/settings/network
 GET /api/settings/network/discover
 GET /api/settings/outputs
 GET /api/settings/seam
+GET /api/show
 GET /api/sleep
 GET /api/songs
+GET /api/state
+GET /api/state/events
 GET /api/status
 GET /api/visualizer/status
 GET /api/voice/status
@@ -272,6 +276,7 @@ POST /api/settings/seam
 POST /api/settings/seam/enabled
 POST /api/settings/seam/mode
 POST /api/settings/seam/preview
+POST /api/show
 POST /api/sleep
 POST /api/songs/save
 POST /api/songs/saved

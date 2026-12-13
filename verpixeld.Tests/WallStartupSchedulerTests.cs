@@ -59,6 +59,7 @@ public class WallStartupSchedulerTests
 
         public LayoutProfile CurrentProfile => LayoutProfile.FullScreen;
         public string? CurrentLayoutName => LastLayout?.Name;
+        public event Action<string>? Loaded { add { } remove { } }
         public Canvas? PrimaryCanvas => null;
         public void SetCurrentLayoutName(string? name) { }
 

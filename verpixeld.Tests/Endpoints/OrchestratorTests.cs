@@ -112,6 +112,30 @@ public sealed class OrchestratorTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task Remote_controls_know_the_host_and_follow_each_wall()
+    {
+        await AllRun(2);
+        var host = (await Get("/api/walls"))["data"]!["host"]!;
+        Assert.Equal(32, ((string)host["id"]!).Length);
+        Assert.Contains((string)host["id"]!, await File.ReadAllTextAsync(Path.Combine(Root, "Config", "orchestrator.json")));
+        Assert.StartsWith("20", (string)host["version"]!);
+        Assert.True((int)host["api"]! >= 1);
+
+        using var cancel = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await using var stream = await _http.GetStreamAsync("/wall/hallway/api/state/events", cancel.Token);
+        using var reader = new StreamReader(stream);
+        async Task<int> Brightness()
+        {
+            while (true)
+                if (await reader.ReadLineAsync(cancel.Token) is { } line && line.StartsWith("data: ", StringComparison.Ordinal))
+                    return (int)JsonNode.Parse(line[6..])!["light"]!["brightness"]!;
+        }
+        await Brightness();
+        (await _http.PostAsJsonAsync("/api/walls/hallway/light", new { on = true, brightness = 23 })).EnsureSuccessStatusCode();
+        while (await Brightness() != 23) { }
+    }
+
+    [Fact]
     public async Task All_walls_are_switched_and_dimmed_at_once()
     {
         await AllRun(2);

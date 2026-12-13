@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Text.RegularExpressions;
 using CanvasManagement;
 using SkiaSharp;
 using verpixeld.MediaPlayer;
@@ -12,7 +13,7 @@ namespace verpixeld.Services;
 ///     Used by <see cref="AlertService"/> and <see cref="LocalCameraService"/> to avoid
 ///     duplicating ~200 lines of identical FFmpeg-to-canvas plumbing.
 /// </summary>
-public class FfmpegFrameStreamer : IDisposable
+public partial class FfmpegFrameStreamer : IDisposable
 {
     private readonly int _width;
     private readonly int _height;
@@ -48,6 +49,18 @@ public class FfmpegFrameStreamer : IDisposable
     ///     Called once when the first frame arrives (stream connected).
     /// </summary>
     public Action? OnConnected { get; set; }
+
+    /// <summary>Called when FFmpeg is done: the stream ended, could not be opened, or was stopped.</summary>
+    public Action? OnEnded { get; set; }
+
+    /// <summary>Addresses without what opens them: passwords and tokens do not belong into the log.</summary>
+    internal static string Masked(string text) => Secrets().Replace(Credentials().Replace(text, "://***@"), "$1=***");
+
+    [GeneratedRegex("""://[^/@\s"']+@""")]
+    private static partial Regex Credentials();
+
+    [GeneratedRegex("""(token|authSig|signature|sig|password|pwd|key)=[^&\s"']+""", RegexOptions.IgnoreCase)]
+    private static partial Regex Secrets();
 
     public FfmpegFrameStreamer(int width, int height)
     {
@@ -130,7 +143,7 @@ public class FfmpegFrameStreamer : IDisposable
     {
         try
         {
-            Console.WriteLine($"{logPrefix} Starting FFmpeg: ffmpeg {ffmpegArgs[..Math.Min(300, ffmpegArgs.Length)]}...");
+            Console.WriteLine($"{logPrefix} Starting FFmpeg: ffmpeg {Masked(ffmpegArgs)}");
 
             var psi = new ProcessStartInfo("ffmpeg", ffmpegArgs)
             {
@@ -157,7 +170,7 @@ public class FfmpegFrameStreamer : IDisposable
                     {
                         var line = await reader.ReadLineAsync(ct);
                         if (line == null) break;
-                        Console.WriteLine($"{logPrefix}/FFmpeg] {line}");
+                        Console.WriteLine($"{logPrefix}/FFmpeg] {Masked(line)}");
                     }
                 }
                 catch { /* ignore on cancellation */ }
@@ -217,6 +230,7 @@ public class FfmpegFrameStreamer : IDisposable
             catch { /* best effort, nothing to recover */ }
 
             Console.WriteLine($"{logPrefix} Stream ended");
+            OnEnded?.Invoke();
         }
     }
 

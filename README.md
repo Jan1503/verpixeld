@@ -911,13 +911,16 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 
 | Method | Endpoint | Description |
 |--------|----------|-------------|
-| `GET` / `POST` | `/api/walls` | All walls with state, size, memory and light (on, brightness, night mode) / add one `{name, host}` |
+| `GET` / `POST` | `/api/walls` | All walls with state, size, memory and light (on, brightness, night mode), plus id, version and API level of the host / add one `{name, host}` |
 | `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` / remove |
 | `POST` | `/api/walls/light` | Switch or dim all walls: `{on, brightness, nightMode}`, each optional (brightness 1–100) |
 | `POST` | `/api/walls/{id}/light` | The same for one wall |
 | `POST` | `/api/walls/{id}/restart` | Restart one wall |
 | `PUT` | `/api/walls/{id}/default` | Make it the default wall, which answers addresses that name none |
 | any | `/wall/{id}/api/…` | The endpoints below for this wall; without `/wall/{id}` the default wall answers |
+| `GET` | `/api/state` | Everything a remote control needs in one answer: light, layout, what is on the canvases, player, sleep timer. `lists` changes when layouts, favorites, stations or remembered songs do |
+| `GET` | `/api/state/events` | The same as server-sent events: once at the start and again after every change |
+| `GET` / `POST` / `DELETE` | `/api/show` | Something over the whole wall for a while: `{extension, config}`, `{cameras: [addresses of one camera]}` or `{image}`, each with optional `title` and `seconds`. The layout below goes on; `DELETE` ends it early |
 | `GET` | `/api/media/status` | Full media player status (playback, position, metadata, alert state) |
 | `GET` | `/api/media/browse` | Folder listing for Local Media (`path=` relative to the Media root) |
 | `POST` | `/api/media/play/{filename}` | Play a local video file |

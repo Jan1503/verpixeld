@@ -28,6 +28,7 @@ public sealed class WallStore
         _paths = paths;
         _file = FileIn(paths);
         _list = File.Exists(_file) ? Read(_file) : new WallList();
+        if (_list.HostId.Length == 0) Change(() => _list.HostId = Guid.NewGuid().ToString("N"));
     }
 
     internal static string FileIn(InstallPaths paths) => Path.Combine(paths.Config, "orchestrator.json");
@@ -60,6 +61,8 @@ public sealed class WallStore
     {
         get { lock (_gate) return _list.Walls.Find(w => w.Id == _list.DefaultWall) ?? _list.Walls.FirstOrDefault(); }
     }
+
+    public string HostId => _list.HostId;
 
     /// <summary>The address people open the page under.</summary>
     public string? Address

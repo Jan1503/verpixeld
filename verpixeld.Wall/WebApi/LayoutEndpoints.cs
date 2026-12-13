@@ -193,32 +193,7 @@ public static class LayoutEndpoints
 
                 Log.LogInformation("Assigning '{ExtensionName}' to canvas '{CanvasName}'", extensionName, canvasName);
 
-                // Extract and convert config if present
-                Dictionary<string, object>? config = null;
-                if (jsonDoc.RootElement.TryGetProperty("config", out var configElement) &&
-                    configElement.ValueKind == JsonValueKind.Object)
-                {
-                    config = new Dictionary<string, object>();
-                    foreach (var property in configElement.EnumerateObject())
-                    {
-                        var value = property.Value.ValueKind switch
-                        {
-                            JsonValueKind.Number => property.Value.TryGetInt32(out var intVal)
-                                ? (object)intVal
-                                : property.Value.TryGetInt64(out var longVal)
-                                    ? longVal
-                                    : property.Value.GetDouble(),
-                            JsonValueKind.True => true,
-                            JsonValueKind.False => false,
-                            JsonValueKind.String => property.Value.GetString() ?? string.Empty,
-                            _ => property.Value.ToString()
-                        };
-
-                        // Convert camelCase to PascalCase for property names
-                        var propName = char.ToUpper(property.Name[0]) + property.Name.Substring(1);
-                        config[propName] = value;
-                    }
-                }
+                var config = jsonDoc.RootElement.TryGetProperty("config", out var given) ? ExtensionConfig.Read(given) : null;
 
                 // Use content manager to assign extension
                 var content = contentManager!.AssignExtension(canvasName, extensionName, config);
@@ -555,7 +530,8 @@ public static class LayoutEndpoints
                 var contents = contentManager!.GetAllContents();
                 foreach (var content in contents)
                 {
-                    if (content.ExtensionInstance == null) continue;
+                    // What is shown for a while is not part of the scene.
+                    if (content.ExtensionInstance == null || content.CanvasName == ShowService.CanvasName) continue;
 
                     var canvasConfig = new CanvasConfiguration
                     {
@@ -630,7 +606,7 @@ public static class LayoutEndpoints
                 // carries effects): keep their geometry and effects. Host overlays are not part of scenes.
                 foreach (var live in canvasManager.GetCanvasesByZOrder())
                 {
-                    if (savedLayout.Canvases.ContainsKey(live.Name) || SystemOverlayCanvases.IsSystem(live.Name)) continue;
+                    if (savedLayout.Canvases.ContainsKey(live.Name) || SystemOverlayCanvases.IsSystem(live.Name) || live.Name == ShowService.CanvasName) continue;
                     savedLayout.Canvases[live.Name] = new CanvasConfiguration
                     {
                         ZOrder = live.ZOrder,

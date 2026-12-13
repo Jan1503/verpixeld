@@ -213,6 +213,8 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<AlarmService>();
         services.AddSingleton<SongLogService>();
         services.AddSingleton<MusicQueueService>();
+        services.AddSingleton<ShowService>();
+        services.AddSingleton<WallStateService>();
         services.AddSingleton<MediaPlayer.Audio.PanelBridgeService>();
 
         services.AddSingleton(sp =>
