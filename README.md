@@ -297,7 +297,7 @@ Studio: Camera Alert sits under Create (with the USB camera), GPIO/seam/HA use i
 
 ### 2026-08-22 — Home Assistant: wall as a device, and better toasts
 
-The wall can register as an MQTT device in Home Assistant (needs the MQTT integration / Mosquitto addon). Settings → Home Assistant → **Expose as HA device**.
+The wall can register as an MQTT device in Home Assistant (needs the MQTT integration / Mosquitto addon). Settings → Home Assistant → **Register devices over MQTT**.
 
 | Entity | What it does |
 |--------|----------------|
@@ -437,7 +437,7 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 
 **Audio board device** — with an audio board selected, a second device **verpixeld audio** appears: volume, mute, now playing, playback state, radio station, play/pause, stop, next, previous, remember song, sleep timer, alarm, next alarm, wall spectrum and board online (topics `verpixeld/audio/#`).
 
-**Integration** — [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) adds every wall to Home Assistant without MQTT: light, media player, live picture, layouts, and an extension for a while on top of the layout. Experimental.
+**Integration** — [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) adds every wall to Home Assistant without MQTT: light, media player with search, queue and announcements, live picture, layouts, alarm clock, and extensions, cameras or pictures for a while on top of the layout. Home Assistant finds the host by itself when both are connected and MQTT is there. It has everything the MQTT devices have, so those can be switched off then.
 
 **REST:** `GET /api/homeassistant/status`, `GET /api/homeassistant/entities`, `POST /api/homeassistant/toast`, `POST /api/homeassistant/notify`.
 
