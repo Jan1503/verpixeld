@@ -32,10 +32,11 @@ public sealed record WallState(
     /// <param name="Picture">Changes with the picture under /api/media/current-thumbnail.</param>
     /// <param name="Shuffle">For the files of a folder, like <paramref name="Repeat" />.</param>
     /// <param name="Queued">Songs that wait in the queue.</param>
+    /// <param name="Announces">Messages can be heard over what plays, because an audio panel plays the sound.</param>
     public sealed record MediaState(
         string State, bool Audio, bool Radio, Station? Station, string? Title, string? Artist, string? Album,
         double? Duration, double? Position, DateTime? PositionAt, bool Seekable, int Volume, bool Muted, string? Picture,
-        bool Shuffle = false, bool Repeat = false, int Queued = 0);
+        bool Shuffle = false, bool Repeat = false, int Queued = 0, bool Announces = false);
 
     /// <param name="On">At least one alarm is on.</param>
     /// <param name="Next">When the next one rings.</param>
@@ -64,7 +65,7 @@ public sealed class WallStateService(
                 .OrderBy(c => c.CanvasName, StringComparer.Ordinal)
                 .Select(c => new WallState.Content(c.CanvasName, c.ExtensionDisplayName)).ToList(),
             shows.Current,
-            Media() with { Shuffle = media.ShuffleMode, Repeat = media.RepeatMode, Queued = queue.Count },
+            Media() with { Shuffle = media.ShuffleMode, Repeat = media.RepeatMode, Queued = queue.Count, Announces = board.IsSelected },
             sleep.Until?.ToUniversalTime(),
             Alarm(),
             new WallState.SpectrumState(spectrum.IsRunning || spectrum.ExternalAvailable?.Invoke() == true, spectrum.IsRunning),
