@@ -694,6 +694,57 @@ async function applyNetworkConfig(save, opts) {
 
 let lastPanelScan = [];
 
+// ---- live per-panel stream numbers -------------------------------------------------------------
+
+let netLiveTimer = 0;
+let netLiveBusy = false;
+
+function fmt(v, digits = 1) {
+  return v == null ? '\u2013' : Number(v).toFixed(digits);
+}
+
+function netLiveRow(p) {
+  const pacing = p.pacingMbps == null
+    ? 'burst'
+    : fmt(p.pacingMbps) + (p.ceilingMbps != null ? ' / ' + fmt(p.ceilingMbps) : '');
+  const flow = p.rgb || p.flowControl ? '' : ' title="No acks: older firmware or test mode, pacing stays fixed"';
+  const lossClass = p.lossesPerSec > 0 || p.skippedPerSec > 1 ? ' class="net-live-warn"' : '';
+  return `<tr>
+    <td>${escapeHtml(p.host)}${p.rgb ? ' <small>(RGB)</small>' : ''}</td>
+    <td${flow}>${pacing}${p.rgb || p.flowControl ? '' : ' *'}</td>
+    <td>${fmt(p.sentMbps)}</td>
+    <td>${fmt(p.fps)} / ${fmt(p.unchangedFps)} / ${fmt(p.sourceFps)}</td>
+    <td>${p.ackRttMs == null ? '\u2013' : fmt(p.ackRttMs) + ' / ' + fmt(p.ackRttMaxMs)}</td>
+    <td>${fmt(p.packMs)} / ${fmt(p.sendMs)} / ${fmt(p.ackWaitMs)} / ${fmt(p.idleMs)}</td>
+    <td${lossClass}>${p.ackTimeouts} / ${p.keyRequests} / ${p.skipped}</td>
+  </tr>`;
+}
+
+async function refreshNetLive() {
+  const body = document.getElementById('net-live-rows');
+  if (!body || netLiveBusy) return;
+  // only while someone looks at the network section
+  if (document.visibilityState !== 'visible' || body.offsetParent === null) return;
+  netLiveBusy = true;
+  try {
+    const result = await api.get('/api/settings/network/stats');
+    const v = result.data || result;
+    const panels = Array.isArray(v?.panels) ? v.panels : [];
+    body.innerHTML = panels.length
+      ? panels.map(netLiveRow).join('')
+      : `<tr><td colspan="7" class="settings-hint">${v?.live ? 'No stream.' : 'Network output is not active.'}</td></tr>`;
+  } catch {
+    // an older host without the endpoint: leave the table as it is
+  } finally {
+    netLiveBusy = false;
+  }
+}
+
+function startNetLive() {
+  if (!netLiveTimer) netLiveTimer = setInterval(refreshNetLive, 1000);
+  refreshNetLive();
+}
+
 function updateBoundBadge() {
   const wrap = document.getElementById('net-bound');
   const label = document.getElementById('net-bound-label');
@@ -1479,6 +1530,7 @@ window.addEventListener('tabChanged', (e) => {
     loadImageCorrection();
     loadNetworkConfig();
     loadSeam({ lock: true });
+    startNetLive();
   } else {
     if (seamPreviewOn) setSeamPreview(-1);
     releaseSeamMode();
@@ -1491,6 +1543,8 @@ window.addEventListener('pagehide', () => {
 });
 
 // Controls of #tab-settings in index.html: wired here instead of inline handlers.
+onReady(startNetLive);
+
 onReady(() => wire(document.getElementById('tab-settings'), {
   click: {
     'toggle-hardware-output': () => toggleHardwareOutput(),

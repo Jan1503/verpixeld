@@ -2231,6 +2231,33 @@
               <p class="settings-hint" id="net-layout-hint">Drag a panel. It snaps to the others. Stretch canvases in Studio after the wall grows.</p>
             </div>
 
+            <div class="net-live-block" id="net-live-block">
+              <h4 class="settings-group-title">Live per panel</h4>
+              <p class="settings-hint">
+                The pacing each stream settled on (it starts at the value above and adapts to the panel's acks),
+                what it delivers, how long the panel takes to acknowledge a frame, where each frame's time goes and what got lost.
+                Updates every second.
+              </p>
+              <div class="net-live-scroll">
+                <table class="net-live-table">
+                  <thead>
+                    <tr>
+                      <th>Panel</th>
+                      <th title="Pacing now / learned ceiling (Mbit/s)">Pacing</th>
+                      <th title="UDP payload actually sent (Mbit/s)">Sent</th>
+                      <th title="Per second: frames sent / pictures not sent because nothing changed / pictures composed for this panel (the rest were replaced by a newer one before the panel was ready)">fps sent / same / composed</th>
+                      <th title="Last datagram to the panel's ack: average / max (ms)">Ack</th>
+                      <th title="Where one frame's time goes, averages in ms: packing the picture / sending the paced datagrams / waiting for the ack / waiting for a new composed frame">Pack / send / wait / idle</th>
+                      <th title="Frames without an ack in time, key frames the panel asked for, composed frames skipped while the panel was busy (since the stream opened)">Lost / keys / skipped</th>
+                    </tr>
+                  </thead>
+                  <tbody id="net-live-rows">
+                    <tr><td colspan="7" class="settings-hint">No stream.</td></tr>
+                  </tbody>
+                </table>
+              </div>
+            </div>
+
             <div class="settings-group" style="margin-top: 1rem;">
               <h4 class="settings-group-title">Find panel</h4>
               <p class="settings-hint" style="margin-bottom: 0.75rem;">

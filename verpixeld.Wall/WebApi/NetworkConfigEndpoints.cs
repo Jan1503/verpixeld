@@ -137,6 +137,22 @@ public static class NetworkConfigEndpoints
             }
         });
 
+        // Live per-panel numbers: the pacing each stream settled on, what it delivers and what it loses.
+        app.MapGet("/api/settings/network/stats", () =>
+        {
+            try
+            {
+                var net = Current();
+                return ApiResponse.Ok(new
+                {
+                    live = net != null,
+                    targetMbps = net?.TargetMbps ?? runtime?.Network.TargetMbps ?? 19,
+                    panels = (net?.PanelStats() ?? []).Select(StatsDto).ToArray()
+                });
+            }
+            catch (Exception ex) { return ApiResponse.Error(ex); }
+        });
+
         app.MapGet("/api/settings/network/discover", async (HttpContext context) =>
         {
             try
@@ -223,6 +239,39 @@ public static class NetworkConfigEndpoints
         {
             if (await PanelDiscovery.QueryStatusAsync(p.Host) is { } found) p.Adopt(found);
         }));
+
+    private static double R(double v, int digits = 1) => Math.Round(v, digits);
+    private static double? R(double? v, int digits = 1) => v is { } x ? Math.Round(x, digits) : null;
+
+    internal static object StatsDto(PanelLiveStats p) => new
+    {
+        host = p.Host,
+        port = p.Port,
+        rgb = p.Rgb,
+        pacingMbps = R(p.Send?.PacingMbps),
+        ceilingMbps = R(p.Send?.CeilingMbps),
+        maxMbps = R(p.Send?.MaxMbps),
+        flowControl = p.Send?.FlowControl ?? false,
+        sentMbps = R(p.Send?.SentMbps ?? 0),
+        fps = R(p.Send?.Fps ?? 0),
+        unchangedFps = R(p.Send?.UnchangedFps ?? 0),
+        keyFps = R(p.Send?.KeyFps ?? 0),
+        sourceFps = R(p.SourceFps),
+        ackRttMs = R(p.Send?.AckRttMs),
+        ackRttMaxMs = R(p.Send?.AckRttMaxMs),
+        lossesPerSec = R(p.Send?.LossesPerSec ?? 0, 2),
+        skippedPerSec = R(p.SkippedPerSec),
+        packMs = R(p.Send?.PackMs),
+        sendMs = R(p.Send?.SendMs),
+        ackWaitMs = R(p.Send?.AckWaitMs),
+        idleMs = R(p.IdleMs),
+        acks = p.Send?.Acks ?? 0,
+        ackTimeouts = p.Send?.AckTimeouts ?? 0,
+        keyRequests = p.Send?.KeyRequests ?? 0,
+        unchanged = p.Send?.Unchanged ?? 0,
+        frames = p.Send?.Frames ?? 0,
+        skipped = p.Skipped
+    };
 
     internal static object[] PanelDtos(IEnumerable<NetworkPanelTarget>? panels) =>
         (panels ?? []).Select(p => new

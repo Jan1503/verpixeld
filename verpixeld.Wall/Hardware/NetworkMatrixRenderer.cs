@@ -703,12 +703,34 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
 
     public void Shutdown() { Dispose(); _log.LogInformation("renderer shut down"); }
 
+    /// <summary>
+    ///     What each open panel stream has settled on: pacing, delivered rate, ack round trip and losses,
+    ///     plus how many composed frames it had to skip because the panel was still busy.
+    /// </summary>
+    public IReadOnlyList<PanelLiveStats> PanelStats()
+    {
+        PanelPump[] pumps;
+        lock (_lock) pumps = _pumps.ToArray();
+        return pumps.Select(p => new PanelLiveStats(
+            p.Target.Host, p.Target.Port, p.Target.Rgb,
+            (p.Streamer as IPanelSendStats)?.GetStats(),
+            p.SourceFps, p.SkippedPerSec, p.Skipped, p.IdleMs)).ToList();
+    }
+
     /// <summary>Latest frame for one panel, sent on its own thread.</summary>
     private sealed class PanelPump
     {
         private readonly object _gate = new();
+        private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private byte[] _inbox = [];
         private bool _has;
+        private double _windowStart;
+        private int _windowPosts, _windowSkips;
+        private long _skipped;
+        private (double Fps, double Skips, double At) _window = (0, 0, -1e9);
+        private double _idleSum;
+        private int _idleN;
+        private double? _idleAvg;
         private volatile bool _stop;
         private Thread? _thread;
 
@@ -720,6 +742,31 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
 
         public IPanelSender Streamer { get; }
         public NetworkPanelTarget Target { get; }
+
+        /// <summary>Composed frames handed to this panel per second (last window; 0 when idle).</summary>
+        public double SourceFps
+        {
+            get { lock (_gate) return Fresh ? _window.Fps : 0; }
+        }
+
+        /// <summary>Composed frames per second replaced before the panel could take them.</summary>
+        public double SkippedPerSec
+        {
+            get { lock (_gate) return Fresh ? _window.Skips : 0; }
+        }
+
+        /// <summary>Average time the sender waited for a new composed frame, in ms (null when idle).</summary>
+        public double? IdleMs
+        {
+            get { lock (_gate) return Fresh ? _idleAvg : null; }
+        }
+
+        public long Skipped
+        {
+            get { lock (_gate) return _skipped; }
+        }
+
+        private bool Fresh => _clock.Elapsed.TotalSeconds - _window.At < 2.5;
 
         public void Start()
         {
@@ -737,6 +784,23 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
             {
                 if (_inbox.Length != crop.Length) _inbox = new byte[crop.Length];
                 Buffer.BlockCopy(crop, 0, _inbox, 0, crop.Length);
+                if (_has)
+                {
+                    _skipped++;
+                    _windowSkips++;
+                }
+                _windowPosts++;
+                var now = _clock.Elapsed.TotalSeconds;
+                var span = now - _windowStart;
+                if (span >= 1.0)
+                {
+                    _window = (_windowPosts / span, _windowSkips / span, now);
+                    _idleAvg = _idleN > 0 ? _idleSum / _idleN : null;
+                    _idleSum = 0;
+                    _idleN = 0;
+                    _windowStart = now;
+                    _windowPosts = _windowSkips = 0;
+                }
                 _has = true;
                 Monitor.Pulse(_gate);
             }
@@ -764,8 +828,11 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
 
                 lock (_gate)
                 {
+                    var idleStart = _clock.Elapsed.TotalMilliseconds;
                     while (!_has && !_stop) Monitor.Wait(_gate);
                     if (_stop) return;
+                    _idleSum += _clock.Elapsed.TotalMilliseconds - idleStart;
+                    _idleN++;
                     if (local.Length != _inbox.Length) local = new byte[_inbox.Length];
                     Buffer.BlockCopy(_inbox, 0, local, 0, _inbox.Length);
                     _has = false;
@@ -791,3 +858,10 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         _frameReady.Dispose();
     }
 }
+
+/// <summary>One panel stream as the network settings show it live.</summary>
+/// <param name="SourceFps">Frames the compositor handed to this panel per second.</param>
+/// <param name="SkippedPerSec">Of those, frames replaced per second before the panel was ready for them.</param>
+/// <param name="Skipped">Replaced frames since the stream was opened.</param>
+/// <param name="IdleMs">Average time the panel's sender waited for a new composed frame.</param>
+public sealed record PanelLiveStats(string Host, int Port, bool Rgb, PanelSendStats? Send, double SourceFps, double SkippedPerSec, long Skipped, double? IdleMs);

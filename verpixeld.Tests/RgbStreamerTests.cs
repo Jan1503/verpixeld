@@ -66,6 +66,22 @@ public class RgbStreamerTests
     }
 
     [Fact]
+    public void Counts_what_it_sent_and_what_came_back()
+    {
+        using var rx = new Receiver();
+        using var tx = new RgbStreamer("127.0.0.1", rx.Port, W, H);
+        var picture = Picture(1, 2, 3);
+        tx.SendFrameBgra(picture, W * 4);
+        rx.Answer(0x04, rx.Read(4)[0]);
+        tx.SendFrameBgra(picture, W * 4);   // acked, nothing changed: not sent
+
+        var stats = tx.GetStats();
+        Assert.Equal((1L, 1L, 0L, 1L), (stats.Frames, stats.Acks, stats.AckTimeouts, stats.Unchanged));
+        Assert.Null(stats.PacingMbps);   // a receiver gets bursts
+        Assert.True(stats.FlowControl);
+    }
+
+    [Fact]
     public void Sends_everything_again_when_the_receiver_asks()
     {
         using var rx = new Receiver();
