@@ -147,6 +147,8 @@ public static class NetworkConfigEndpoints
                 {
                     live = net != null,
                     targetMbps = net?.TargetMbps ?? runtime?.Network.TargetMbps ?? 19,
+                    cpuPercent = Cpu.Percent(),
+                    threads = Environment.ProcessorCount,
                     panels = (net?.PanelStats() ?? []).Select(StatsDto).ToArray()
                 });
             }
@@ -240,6 +242,29 @@ public static class NetworkConfigEndpoints
             if (await PanelDiscovery.QueryStatusAsync(p.Host) is { } found) p.Adopt(found);
         }));
 
+    /// <summary>CPU time of this process as a share of one thread (100 = one full thread), since the last call.</summary>
+    private static class Cpu
+    {
+        private static readonly object Gate = new();
+        private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
+        private static TimeSpan _lastCpu;
+        private static double _lastAt = -1, _percent;
+
+        public static double Percent()
+        {
+            lock (Gate)
+            {
+                var now = Clock.Elapsed.TotalSeconds;
+                if (_lastAt >= 0 && now - _lastAt < 0.5) return Math.Round(_percent);
+                var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+                if (_lastAt >= 0) _percent = (cpu - _lastCpu).TotalSeconds / (now - _lastAt) * 100.0;
+                _lastCpu = cpu;
+                _lastAt = now;
+                return Math.Round(_percent);
+            }
+        }
+    }
+
     private static double R(double v, int digits = 1) => Math.Round(v, digits);
     private static double? R(double? v, int digits = 1) => v is { } x ? Math.Round(x, digits) : null;
 
@@ -252,6 +277,7 @@ public static class NetworkConfigEndpoints
         ceilingMbps = R(p.Send?.CeilingMbps),
         maxMbps = R(p.Send?.MaxMbps),
         flowControl = p.Send?.FlowControl ?? false,
+        sleepPacing = p.Send?.SleepPacing ?? false,
         sentMbps = R(p.Send?.SentMbps ?? 0),
         fps = R(p.Send?.Fps ?? 0),
         unchangedFps = R(p.Send?.UnchangedFps ?? 0),

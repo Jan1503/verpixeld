@@ -730,6 +730,12 @@ async function refreshNetLive() {
     const result = await api.get('/api/settings/network/stats');
     const v = result.data || result;
     const panels = Array.isArray(v?.panels) ? v.panels : [];
+    const cpu = document.getElementById('net-live-cpu');
+    if (cpu && v?.cpuPercent != null) {
+      const sleeping = panels.some(p => p.sleepPacing);
+      cpu.textContent = 'verpixeld CPU: ' + v.cpuPercent + ' % of one thread (' + v.threads + ' threads)' +
+        (panels.some(p => !p.rgb) ? ' \u00b7 pacing ' + (sleeping ? 'sleeps' : 'spins') + ' between datagrams' : '');
+    }
     body.innerHTML = panels.length
       ? panels.map(netLiveRow).join('')
       : `<tr><td colspan="7" class="settings-hint">${v?.live ? 'No stream.' : 'Network output is not active.'}</td></tr>`;
