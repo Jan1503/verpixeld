@@ -45,6 +45,7 @@ GET /api/canvas/{canvasName}
 GET /api/canvas/{canvasName}/effects
 GET /api/canvas/{name}/rotation
 GET /api/canvas/{name}/rotation/step/{index:int}
+GET /api/diag/cpu-profile
 GET /api/diagnostics/frames
 GET /api/draw/live/events
 GET /api/drawings

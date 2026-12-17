@@ -984,6 +984,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `PUT` | `/api/settings/output` | Switch output mode (`gpio` / `network` / `hdmi` / `spi` / `simulation`) |
 | `GET` | `/api/settings/network/discover` | LAN scan for verpixeld-panel (UDP 7778 + HTTP `/status`) |
 | `GET` | `/api/settings/network/stats` | Live per panel stream: pacing now / learned ceiling, sent Mbit/s, fps sent / unchanged / composed, time per frame for pack / send / ack wait / idle, ack round trip avg / max, ack timeouts, key requests, frames skipped while the panel was busy (shown under Settings → Network → Live per panel) |
+| `GET` | `/api/diag/cpu-profile?seconds=10` | CPU profile of the wall process (EventPipe sample profiler, 2..30 s): busy share per thread, entry point and method; button "CPU profile" under Settings → Network |
 | `POST` | `/api/settings/network/identify` | Flash the bound panel |
 | `GET`/`POST` | `/api/settings/seam` | Per-depth seam curve + gain/lift (`bits`: 8 or 14; network path) |
 | `POST` | `/api/settings/seam/mode` | Lock panel to 8/14 while calibrating (`{ "bits": 8\|14\|0 }`) |

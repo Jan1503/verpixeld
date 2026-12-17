@@ -297,6 +297,11 @@ public sealed class WallProcesses : IPanelWalls, IDisposable
             StandardErrorEncoding = Encoding.UTF8
         };
         info.ArgumentList.Add(_program);
+        // The wall's CPU profiler (/api/diag/cpu-profile) needs the diagnostics socket (EventPipe), which the
+        // Docker image turns off. Debugger and profiler attach stay off.
+        info.Environment["DOTNET_EnableDiagnostics"] = "1";
+        info.Environment["DOTNET_EnableDiagnostics_Debugger"] = "0";
+        info.Environment["DOTNET_EnableDiagnostics_Profiler"] = "0";
 
         var process = new Process { StartInfo = info };
         void Print(object _, DataReceivedEventArgs e)

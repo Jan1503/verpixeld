@@ -815,3 +815,18 @@ body:not(.rgb-wall) .rgb-only {
 .net-live-cpu:empty {
   display: none;
 }
+
+.net-profile {
+  margin: 0 0 0.75rem;
+}
+
+.net-profile-out {
+  margin-top: 0.5rem;
+  max-height: 28rem;
+  overflow: auto;
+  padding: 0.5rem 0.75rem;
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+  font-size: 0.8rem;
+  white-space: pre;
+}

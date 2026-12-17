@@ -2239,6 +2239,11 @@
                 Updates every second.
               </p>
               <p class="net-live-cpu" id="net-live-cpu"></p>
+              <div class="net-profile">
+                <button type="button" class="btn btn-small" id="net-profile-btn" data-action="run-cpu-profile">CPU profile (10 s)</button>
+                <span class="settings-hint">where this wall's CPU goes, per thread and method</span>
+                <pre class="net-profile-out" id="net-profile-out" hidden></pre>
+              </div>
               <div class="net-live-scroll">
                 <table class="net-live-table">
                   <thead>

@@ -749,6 +749,29 @@ async function refreshNetLive() {
   }
 }
 
+async function runCpuProfile() {
+  const btn = document.getElementById('net-profile-btn');
+  const out = document.getElementById('net-profile-out');
+  if (!btn || !out) return;
+  btn.disabled = true;
+  out.hidden = false;
+  out.textContent = 'Sampling for 10 s\u2026';
+  try {
+    const result = await api.get('/api/diag/cpu-profile?seconds=10');
+    const v = result.data || result;
+    const list = (title, rows) => rows && rows.length
+      ? title + '\n' + rows.map(r => String(r.percent).padStart(6) + ' %  ' + r.name).join('\n') + '\n\n'
+      : '';
+    out.textContent = 'Busy: ' + v.busyPercent + ' % of one thread over ' + v.seconds + ' s (' + v.samples + ' samples)\n\n' +
+      list('Threads', v.threads) + list('Entry points (outermost own frame)', v.entryPoints) +
+      list('Own methods (innermost own frame)', v.ownMethods) + list('Leaf methods', v.leafMethods);
+  } catch (error) {
+    out.textContent = 'Profile failed: ' + (error.message || error);
+  } finally {
+    btn.disabled = false;
+  }
+}
+
 function startNetLive() {
   if (!netLiveTimer) netLiveTimer = setInterval(refreshNetLive, 1000);
   refreshNetLive();
@@ -1566,6 +1589,7 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'arrange-panels-row': (el, event) => arrangePanels('row'),
     'arrange-panels-stack': (el, event) => arrangePanels('stack'),
     'scan-panels': () => scanPanels(),
+    'run-cpu-profile': () => runCpuProfile(),
     'select-seam-bits-14': (el, event) => selectSeamBits(14),
     'select-seam-bits-8': (el, event) => selectSeamBits(8),
     'seam-preview-off': (el, event) => setSeamPreview(-1),

@@ -157,6 +157,24 @@ public static class NetworkConfigEndpoints
             catch (Exception ex) { return ApiResponse.Error(ex); }
         });
 
+        // CPU profile of this wall process: where the time goes, per thread and method (2..30 s, default 10).
+        app.MapGet("/api/diag/cpu-profile", async (HttpContext context) =>
+        {
+            var seconds = 10;
+            if (context.Request.Query.TryGetValue("seconds", out var sq) && int.TryParse(sq, out var parsed))
+                seconds = Math.Clamp(parsed, 2, 30);
+            try
+            {
+                return ApiResponse.Ok(await verpixeld.Services.CpuProfiler.ProfileAsync(seconds, context.RequestAborted));
+            }
+            catch (InvalidOperationException ex) { return ApiResponse.Fail(ex.Message); }
+            catch (Exception ex)
+            {
+                Log.LogWarning("CPU profile failed: {Message}", ex.Message);
+                return ApiResponse.Error(ex);
+            }
+        });
+
         app.MapGet("/api/settings/network/discover", async (HttpContext context) =>
         {
             try
