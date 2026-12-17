@@ -95,8 +95,16 @@ if (Test-Path $filterDir) {
 
 $vlc = if ($SkipVlc) { "0" } else { "1" }
 Write-Host "Building $Image (VLC=$vlc)..."
-docker build --pull --build-arg "VLC=$vlc" --build-arg "YTDLP_REFRESH=$(Get-Date -Format yyyy-MM-dd)" -t $Image -f (Join-Path $PSScriptRoot "Dockerfile") $PSScriptRoot
+$started = Get-Date
+# --load: with a docker-container buildx builder active, a plain build stays in the build cache and the old
+# image would be saved to the tar.
+docker build --load --pull --build-arg "VLC=$vlc" --build-arg "YTDLP_REFRESH=$(Get-Date -Format yyyy-MM-dd)" -t $Image -f (Join-Path $PSScriptRoot "Dockerfile") $PSScriptRoot
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+$created = [DateTime]::Parse((docker image inspect $Image --format "{{.Created}}"))
+if ($created -lt (Get-ChildItem $out -Recurse -File | Measure-Object LastWriteTime -Maximum).Maximum) {
+    Write-Error "The image $Image ($created) is older than the published files: the build did not reach the local image store."
+    exit 1
+}
 
 if ($Tar) {
     $tarPath = Join-Path $PSScriptRoot "verpixeld-nas.tar"
