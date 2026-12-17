@@ -773,7 +773,8 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
             _thread = new Thread(Loop)
             {
                 IsBackground = true,
-                Name = "pixplane-" + Target.Host
+                // Linux shows 15 characters of a thread name: keep the end of the address
+                Name = "px " + (Target.Host.Length > 12 ? Target.Host[^12..] : Target.Host)
             };
             _thread.Start();
         }

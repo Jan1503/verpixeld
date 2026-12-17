@@ -734,7 +734,10 @@ async function refreshNetLive() {
     if (cpu && v?.cpuPercent != null) {
       const sleeping = panels.some(p => p.sleepPacing);
       cpu.textContent = 'verpixeld CPU: ' + v.cpuPercent + ' % of one thread (' + v.threads + ' threads)' +
-        (panels.some(p => !p.rgb) ? ' \u00b7 pacing ' + (sleeping ? 'sleeps' : 'spins') + ' between datagrams' : '');
+        (panels.some(p => !p.rgb) ? ' \u00b7 pacing ' + (sleeping ? 'sleeps' : 'spins') + ' between datagrams' : '') +
+        (Array.isArray(v.busiest) && v.busiest.length
+          ? ' \u00b7 busiest threads: ' + v.busiest.map(t => t.name + (t.count > 1 ? ' \u00d7' + t.count : '') + ' ' + t.percent + ' %').join(', ')
+          : '');
     }
     body.innerHTML = panels.length
       ? panels.map(netLiveRow).join('')

@@ -143,12 +143,14 @@ public static class NetworkConfigEndpoints
             try
             {
                 var net = Current();
+                var cpu = Cpu.Sample();
                 return ApiResponse.Ok(new
                 {
                     live = net != null,
                     targetMbps = net?.TargetMbps ?? runtime?.Network.TargetMbps ?? 19,
-                    cpuPercent = Cpu.Percent(),
+                    cpuPercent = cpu.Percent,
                     threads = Environment.ProcessorCount,
+                    busiest = cpu.Top,
                     panels = (net?.PanelStats() ?? []).Select(StatsDto).ToArray()
                 });
             }
@@ -242,26 +244,74 @@ public static class NetworkConfigEndpoints
             if (await PanelDiscovery.QueryStatusAsync(p.Host) is { } found) p.Adopt(found);
         }));
 
-    /// <summary>CPU time of this process as a share of one thread (100 = one full thread), since the last call.</summary>
+    /// <summary>
+    ///     CPU time of this wall process as a share of one thread (100 = one full thread), since the last sample,
+    ///     and on Linux the busiest threads by name (from /proc/self/task; names are cut to 15 characters).
+    ///     Child processes such as ffmpeg are not included.
+    /// </summary>
     private static class Cpu
     {
+        private const double TicksPerSec = 100;   // USER_HZ on Linux
         private static readonly object Gate = new();
         private static readonly System.Diagnostics.Stopwatch Clock = System.Diagnostics.Stopwatch.StartNew();
         private static TimeSpan _lastCpu;
         private static double _lastAt = -1, _percent;
+        private static Dictionary<int, (string Name, long Ticks)> _lastTasks = [];
+        private static object[] _top = [];
 
-        public static double Percent()
+        public static (double Percent, object[] Top) Sample()
         {
             lock (Gate)
             {
                 var now = Clock.Elapsed.TotalSeconds;
-                if (_lastAt >= 0 && now - _lastAt < 0.5) return Math.Round(_percent);
+                if (_lastAt >= 0 && now - _lastAt < 0.5) return (Math.Round(_percent), _top);
                 var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
-                if (_lastAt >= 0) _percent = (cpu - _lastCpu).TotalSeconds / (now - _lastAt) * 100.0;
+                var tasks = ReadTasks();
+                if (_lastAt >= 0)
+                {
+                    var span = now - _lastAt;
+                    _percent = (cpu - _lastCpu).TotalSeconds / span * 100.0;
+                    _top = tasks
+                        .Select(t => (t.Value.Name, Ticks: t.Value.Ticks - (_lastTasks.TryGetValue(t.Key, out var old) ? old.Ticks : t.Value.Ticks)))
+                        .GroupBy(t => t.Name)
+                        .Select(g => (Name: g.Key, Count: g.Count(), Percent: g.Sum(t => t.Ticks) / TicksPerSec / span * 100.0))
+                        .Where(g => g.Percent >= 1)
+                        .OrderByDescending(g => g.Percent)
+                        .Take(8)
+                        .Select(g => (object)new { name = g.Name, count = g.Count, percent = Math.Round(g.Percent) })
+                        .ToArray();
+                }
                 _lastCpu = cpu;
+                _lastTasks = tasks;
                 _lastAt = now;
-                return Math.Round(_percent);
+                return (Math.Round(_percent), _top);
             }
+        }
+
+        private static Dictionary<int, (string Name, long Ticks)> ReadTasks()
+        {
+            var result = new Dictionary<int, (string, long)>();
+            if (!OperatingSystem.IsLinux()) return result;
+            try
+            {
+                foreach (var dir in Directory.EnumerateDirectories("/proc/self/task"))
+                {
+                    try
+                    {
+                        // pid (comm) state ppid ... field 14 utime, 15 stime; comm may hold spaces and ')'
+                        var stat = File.ReadAllText(Path.Combine(dir, "stat"));
+                        var open = stat.IndexOf('(');
+                        var close = stat.LastIndexOf(')');
+                        if (open < 0 || close < open) continue;
+                        var f = stat[(close + 2)..].Split(' ');
+                        if (f.Length < 13) continue;
+                        result[int.Parse(Path.GetFileName(dir))] = (stat[(open + 1)..close], long.Parse(f[11]) + long.Parse(f[12]));
+                    }
+                    catch (Exception) { }   // a thread that just ended
+                }
+            }
+            catch (Exception) { }
+            return result;
         }
     }
 

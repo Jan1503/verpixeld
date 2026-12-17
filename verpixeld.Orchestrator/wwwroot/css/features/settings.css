@@ -800,3 +800,18 @@ body:not(.rgb-wall) .rgb-only {
 .net-live-table .net-live-warn {
   color: var(--color-warning, #f59e0b);
 }
+
+.net-live-cpu {
+  margin: 0.5rem 0 0.75rem;
+  padding: 0.4rem 0.75rem;
+  border-left: 3px solid var(--color-accent);
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-md);
+  color: var(--color-text-primary);
+  font-size: 0.95rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.net-live-cpu:empty {
+  display: none;
+}
