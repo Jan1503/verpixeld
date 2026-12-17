@@ -26,6 +26,18 @@ public sealed class ImageCorrectionService
     public double GainG { get; private set; } = 1.0;
     public double GainB { get; private set; } = 1.0;
 
+    /// <summary>Colour temperature shift (Kelvin). <see cref="NeutralKelvin" /> = unchanged.</summary>
+    public int Kelvin { get; private set; } = NeutralKelvin;
+
+    /// <summary>Gains actually applied: <see cref="GainR" /> etc. times the colour temperature factor.</summary>
+    public double EffectiveGainR { get; private set; } = 1.0;
+    public double EffectiveGainG { get; private set; } = 1.0;
+    public double EffectiveGainB { get; private set; } = 1.0;
+
+    public const int NeutralKelvin = 6500;
+    public const int MinKelvin = 2700;
+    public const int MaxKelvin = 10000;
+
     /// <summary>Whether a non-identity correction is currently applied.</summary>
     public bool Active => _active;
 
@@ -36,12 +48,12 @@ public sealed class ImageCorrectionService
     public ImageCorrectionService(ImageCorrectionOptions o)
     {
         ArgumentNullException.ThrowIfNull(o);
-        Set(o.Curve, o.Gamma, o.Contrast, o.Brightness, o.GainR, o.GainG, o.GainB);
+        Set(o.Curve, o.Gamma, o.Contrast, o.Brightness, o.GainR, o.GainG, o.GainB, o.Kelvin);
     }
 
     /// <summary>Update the correction at runtime (live, no restart). Thread-safe w.r.t. the render thread.</summary>
     public void Set(string curve, double gamma, double contrast, double brightness,
-                    double gainR, double gainG, double gainB)
+                    double gainR, double gainG, double gainB, int kelvin = NeutralKelvin)
     {
         Curve = string.IsNullOrWhiteSpace(curve) ? "none" : curve.Trim().ToLowerInvariant();
         Gamma = gamma <= 0 ? 2.2 : gamma;
@@ -50,18 +62,23 @@ public sealed class ImageCorrectionService
         GainR = Math.Clamp(gainR, 0.0, 4.0);
         GainG = Math.Clamp(gainG, 0.0, 4.0);
         GainB = Math.Clamp(gainB, 0.0, 4.0);
+        Kelvin = kelvin <= 0 ? NeutralKelvin : Math.Clamp(kelvin, MinKelvin, MaxKelvin);
+        var (tr, tg, tb) = TemperatureFactors(Kelvin);
+        EffectiveGainR = GainR * tr;
+        EffectiveGainG = GainG * tg;
+        EffectiveGainB = GainB * tb;
 
-        var r = BuildLut(GainR);
-        var g = BuildLut(GainG);
-        var b = BuildLut(GainB);
+        var r = BuildLut(EffectiveGainR);
+        var g = BuildLut(EffectiveGainG);
+        var b = BuildLut(EffectiveGainB);
         lock (_lock) { _lutR = r; _lutG = g; _lutB = b; }
 
         _active = !(Curve == "none"
                     && Math.Abs(Contrast - 1.0) < 1e-6
                     && Math.Abs(Brightness - 1.0) < 1e-6
-                    && Math.Abs(GainR - 1.0) < 1e-6
-                    && Math.Abs(GainG - 1.0) < 1e-6
-                    && Math.Abs(GainB - 1.0) < 1e-6);
+                    && Math.Abs(EffectiveGainR - 1.0) < 1e-6
+                    && Math.Abs(EffectiveGainG - 1.0) < 1e-6
+                    && Math.Abs(EffectiveGainB - 1.0) < 1e-6);
 
         Changed?.Invoke(this);
     }
@@ -104,6 +121,30 @@ public sealed class ImageCorrectionService
             lut[i] = (byte)Math.Clamp(Math.Round(y * scale * 255.0), 0, 255);
         }
         return lut;
+    }
+
+    /// <summary>
+    ///     Per-channel factors that move the white point from 6500 K to <paramref name="kelvin" />: the
+    ///     black-body colour at that temperature divided by the one at 6500 K (Tanner Helland's fit), scaled so
+    ///     the largest factor is 1. 6500 K gives exactly 1/1/1.
+    /// </summary>
+    public static (double R, double G, double B) TemperatureFactors(int kelvin)
+    {
+        if (kelvin == NeutralKelvin) return (1, 1, 1);
+        var (r, g, b) = BlackBody(kelvin);
+        var (nr, ng, nb) = BlackBody(NeutralKelvin);
+        double fr = r / nr, fg = g / ng, fb = b / nb;
+        var max = Math.Max(fr, Math.Max(fg, fb));
+        return (fr / max, fg / max, fb / max);
+    }
+
+    private static (double R, double G, double B) BlackBody(int kelvin)
+    {
+        var t = kelvin / 100.0;
+        var r = t <= 66 ? 255 : 329.698727446 * Math.Pow(t - 60, -0.1332047592);
+        var g = t <= 66 ? 99.4708025861 * Math.Log(t) - 161.1195681661 : 288.1221695283 * Math.Pow(t - 60, -0.0755148492);
+        var b = t >= 66 ? 255 : t <= 19 ? 0 : 138.5177312231 * Math.Log(t - 10) - 305.0447927307;
+        return (Math.Clamp(r, 1, 255), Math.Clamp(g, 1, 255), Math.Clamp(b, 1, 255));
     }
 
     private static double CieLuminance(double l) =>

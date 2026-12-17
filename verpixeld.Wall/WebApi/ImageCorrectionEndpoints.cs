@@ -39,6 +39,7 @@ public static class ImageCorrectionEndpoints
                     gainR = correction.GainR,
                     gainG = correction.GainG,
                     gainB = correction.GainB,
+                    kelvin = correction.Kelvin,
                     active = correction.Active,
                     swapSupported = net != null,
                     swapRedBlue = net?.SwapRedBlue ?? false
@@ -50,7 +51,7 @@ public static class ImageCorrectionEndpoints
             }
         });
 
-        // Body: { curve, gamma, contrast, brightness, gainR, gainG, gainB, swapRedBlue?, save? }
+        // Body: { curve, gamma, contrast, brightness, gainR, gainG, gainB, kelvin?, swapRedBlue?, save? }
         app.MapPost("/api/settings/image-correction", async (HttpContext context) =>
         {
             try
@@ -67,9 +68,10 @@ public static class ImageCorrectionEndpoints
                 var gainR = Math.Clamp(GetDouble(root, "gainR", correction.GainR), 0.0, 4.0);
                 var gainG = Math.Clamp(GetDouble(root, "gainG", correction.GainG), 0.0, 4.0);
                 var gainB = Math.Clamp(GetDouble(root, "gainB", correction.GainB), 0.0, 4.0);
+                var kelvin = (int)Math.Round(GetDouble(root, "kelvin", correction.Kelvin));
                 var save = !root.TryGetProperty("save", out var s) || s.ValueKind != JsonValueKind.False;
 
-                correction.Set(curve, gamma, contrast, brightness, gainR, gainG, gainB);
+                correction.Set(curve, gamma, contrast, brightness, gainR, gainG, gainB, kelvin);
 
                 var net = CurrentNet();
                 bool? swap = null;
@@ -84,7 +86,7 @@ public static class ImageCorrectionEndpoints
 
                 Console.WriteLine($"[API] Image correction: curve={correction.Curve} gamma={correction.Gamma:0.###} " +
                                   $"contrast={correction.Contrast:0.###} bright={correction.Brightness:0.###} " +
-                                  $"gain={correction.GainR:0.##}/{correction.GainG:0.##}/{correction.GainB:0.##} " +
+                                  $"gain={correction.GainR:0.##}/{correction.GainG:0.##}/{correction.GainB:0.##} {correction.Kelvin}K " +
                                   $"active={correction.Active} swap={(swap?.ToString() ?? "-")} save={save}");
 
                 return ApiResponse.Ok(new
@@ -96,6 +98,7 @@ public static class ImageCorrectionEndpoints
                     gainR = correction.GainR,
                     gainG = correction.GainG,
                     gainB = correction.GainB,
+                    kelvin = correction.Kelvin,
                     active = correction.Active,
                     swapSupported = net != null,
                     swapRedBlue = net?.SwapRedBlue ?? false,
@@ -129,6 +132,7 @@ public static class ImageCorrectionEndpoints
             ic["GainR"] = c.GainR;
             ic["GainG"] = c.GainG;
             ic["GainB"] = c.GainB;
+            ic["Kelvin"] = c.Kelvin;
 
             if (swap.HasValue)
             {

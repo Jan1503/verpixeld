@@ -2699,6 +2699,12 @@
               <div class="settings-group">
                 <h4 class="settings-group-title">White Balance</h4>
                 <div class="settings-row">
+                  <label for="ic-kelvin">Colour temperature <span id="ic-kelvin-val">6500 K</span></label>
+                  <input type="range" id="ic-kelvin" min="2700" max="10000" step="100" value="6500"
+                         data-input="image-correction">
+                  <span class="settings-hint">6500 K = unchanged, lower warmer, higher colder; works on top of the gains below</span>
+                </div>
+                <div class="settings-row">
                   <label for="ic-gainr">Gain R <span id="ic-gainr-val">1.00</span></label>
                   <input type="range" id="ic-gainr" min="0" max="2" step="0.02" value="1"
                          data-input="image-correction">

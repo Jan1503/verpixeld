@@ -424,4 +424,10 @@ public class ImageCorrectionOptions
     public double GainR { get; set; } = 1.0;
     public double GainG { get; set; } = 1.0;
     public double GainB { get; set; } = 1.0;
+
+    /// <summary>
+    ///     Colour temperature shift in Kelvin (2700..10000). 6500 = unchanged; lower is warmer, higher colder.
+    ///     Multiplies the gains above; no channel is raised, so nothing clips.
+    /// </summary>
+    public int Kelvin { get; set; } = 6500;
 }

@@ -100,9 +100,9 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         Gamma = c?.Gamma ?? 2.2,
         Contrast = c?.Contrast ?? 1.0,
         Brightness = c?.Brightness ?? 1.0,
-        GainR = c?.GainR ?? 1.0,
-        GainG = c?.GainG ?? 1.0,
-        GainB = c?.GainB ?? 1.0,
+        GainR = c?.EffectiveGainR ?? 1.0,   // white balance gains times the colour temperature
+        GainG = c?.EffectiveGainG ?? 1.0,
+        GainB = c?.EffectiveGainB ?? 1.0,
         SwapRedBlue = o.SwapRedBlue
     };
 

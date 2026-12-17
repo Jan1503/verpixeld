@@ -561,7 +561,8 @@ function readImageCorrectionInputs() {
     brightness: parseFloat(document.getElementById('ic-brightness')?.value) || 1.0,
     gainR: parseFloat(document.getElementById('ic-gainr')?.value) || 1.0,
     gainG: parseFloat(document.getElementById('ic-gaing')?.value) || 1.0,
-    gainB: parseFloat(document.getElementById('ic-gainb')?.value) || 1.0
+    gainB: parseFloat(document.getElementById('ic-gainb')?.value) || 1.0,
+    kelvin: parseInt(document.getElementById('ic-kelvin')?.value, 10) || 6500
   };
 }
 
@@ -573,6 +574,7 @@ function updateImageCorrectionLabels(v) {
   set('ic-gainr-val', v.gainR.toFixed(2));
   set('ic-gaing-val', v.gainG.toFixed(2));
   set('ic-gainb-val', v.gainB.toFixed(2));
+  set('ic-kelvin-val', (v.kelvin || 6500) + ' K');
 }
 
 async function loadImageCorrection() {
@@ -588,6 +590,7 @@ async function loadImageCorrection() {
       setValue('ic-gainr', v.gainR);
       setValue('ic-gaing', v.gainG);
       setValue('ic-gainb', v.gainB);
+      setValue('ic-kelvin', v.kelvin || 6500);
       updateImageCorrectionLabels(v);
     }
   } catch (error) {
@@ -616,7 +619,7 @@ async function saveImageCorrection() {
 }
 
 async function resetImageCorrection() {
-  const d = { curve: 'none', gamma: 2.2, contrast: 1, brightness: 1, gainR: 1, gainG: 1, gainB: 1 };
+  const d = { curve: 'none', gamma: 2.2, contrast: 1, brightness: 1, gainR: 1, gainG: 1, gainB: 1, kelvin: 6500 };
   const curveEl = document.getElementById('ic-curve');
   if (curveEl) curveEl.value = d.curve;
   setValue('ic-gamma', d.gamma);
@@ -625,6 +628,7 @@ async function resetImageCorrection() {
   setValue('ic-gainr', d.gainR);
   setValue('ic-gaing', d.gainG);
   setValue('ic-gainb', d.gainB);
+  setValue('ic-kelvin', d.kelvin);
   updateImageCorrectionLabels(d);
   try {
     await api.post('/api/settings/image-correction', { ...d, save: true });
