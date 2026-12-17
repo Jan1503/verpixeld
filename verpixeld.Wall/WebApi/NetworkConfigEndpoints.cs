@@ -283,6 +283,16 @@ public static class NetworkConfigEndpoints
             {
                 var now = Clock.Elapsed.TotalSeconds;
                 if (_lastAt >= 0 && now - _lastAt < 0.5) return (Math.Round(_percent), _top);
+                if (_lastAt < 0 || now - _lastAt > 5)
+                {
+                    // No recent sample to compare with (first call, or nobody polled for a while): the first
+                    // answer was 0 % or a long average. Take a fresh baseline and measure a short window.
+                    _lastCpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
+                    _lastTasks = ReadTasks();
+                    _lastAt = Clock.Elapsed.TotalSeconds;
+                    Thread.Sleep(300);
+                    now = Clock.Elapsed.TotalSeconds;
+                }
                 var cpu = System.Diagnostics.Process.GetCurrentProcess().TotalProcessorTime;
                 var tasks = ReadTasks();
                 if (_lastAt >= 0)
