@@ -51,4 +51,8 @@ public class PanelStreamerTests
         Assert.True(Drain(rx) > 0);
         Assert.Equal(2L, tx.GetStats().Frames);
     }
+
+    [Fact]
+    public void A_host_is_required() =>
+        Assert.Throws<ArgumentException>(() => new PanelStreamer(new PanelStreamOptions()));
 }
