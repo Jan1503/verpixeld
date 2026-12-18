@@ -62,6 +62,18 @@ public class PanelHomeTests
         Assert.Equal("Smoke · Flur", Encoding.UTF8.GetString(p, 10, p.Length - 10));
         Assert.True(PixToneProtocol.AlertPacket(1, 1, 0, new string('x', 300)).Length <= 106);
     }
+
+    [Fact]
+    public void Small_screens_get_smoke_but_no_doorbell()
+    {
+        var ring = PixToneProtocol.AlertPacket(3, 1, 0, "Front door");
+        var smoke = PixToneProtocol.AlertPacket(4, 2, 0, "Smoke · Flur");
+        Assert.Same(ring, PanelAlerts.PacketFor(2, ring));
+        Assert.Same(smoke, PanelAlerts.PacketFor(2, smoke));
+        Assert.Same(smoke, PanelAlerts.PacketFor(1, smoke));
+        Assert.Equal(0, PanelAlerts.PacketFor(1, ring)![8]);
+        Assert.Null(PanelAlerts.PacketFor(0, smoke));
+    }
 }
 
 public class MediaNamesTests

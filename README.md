@@ -142,6 +142,14 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-18 — Smoke alarm on Phosphor
+
+- A smoke, carbon monoxide or gas alarm now also reaches boards with a small text screen ([Phosphor](https://github.com/Jan1503/phosphor-radio) from 0.13.0): it stops whatever plays, shows the room and beeps. They do not get the doorbell.
+
+### 2026-12-18 — A restarted LED panel is back at full speed
+
+- A panel that lost power or restarted was taken for a slow network: its frame rate stayed low (about 15 instead of 25 fps) for up to an hour. It now goes on at the speed it had before. See [pixplane](https://github.com/Jan1503/pixplane).
+
 ### 2026-12-12 — All walls at once
 
 - **Off, brightness and night mode for all walls.** The overview (`/walls`) has one bar for the whole house, and every card shows whether its wall is off, how bright it is and whether its night mode runs (🌙). A wall that is off stays off when its schedule changes, and comes back with the brightness that is right by then. A brightness set by hand holds until the next change between day and night. Times and levels stay each wall's own.

@@ -4,7 +4,8 @@ namespace verpixeld.Orchestrator;
 
 /// <summary>
 ///     Sends the doorbell and the smoke alarm (<c>VALR</c>) to every panel with a full screen, whichever wall it
-///     shows and whether that wall runs. Once a second, and at once when something changes: the packet says what is
+///     shows and whether that wall runs; a board with a small text screen (Phosphor) gets the smoke alarm only.
+///     Once a second, and at once when something changes: the packet says what is
 ///     the case now, so a lost one does not matter.
 /// </summary>
 [LogTag("PANELS")]
@@ -16,7 +17,7 @@ public sealed class PanelAlerts
     private readonly ILogger<PanelAlerts> _log;
     private readonly SemaphoreSlim _now = new(0, 1);
     private readonly Dictionary<string, PixToneSender> _senders = [];
-    private readonly HashSet<string> _withoutScreen = [];
+    private readonly Dictionary<string, int> _screens = [];
 
     public PanelAlerts(PanelStore store, PanelHomeService home, Func<Panel, PanelReport?> reportOf, ILogger<PanelAlerts> log)
     {
@@ -50,6 +51,16 @@ public sealed class PanelAlerts
         foreach (var sender in _senders.Values) sender.Dispose();
     }
 
+    /// <summary>
+    ///     What a panel with this screen gets: 2 everything, 1 smoke (a doorbell as "none"), 0 nothing.
+    /// </summary>
+    internal static byte[]? PacketFor(int screen, byte[] packet) => screen switch
+    {
+        >= 2 => packet,
+        1 => packet[8] == 1 ? PixToneProtocol.AlertPacket(0, 0, 0, null) : packet,
+        _ => null
+    };
+
     private void Send(byte[] packet)
     {
         var panels = _store.Current.Panels.Where(p => p.Enabled).ToList();
@@ -63,12 +74,11 @@ public sealed class PanelAlerts
             // Nobody reports while its wall is down; then what it was before counts.
             if (_reportOf(panel) is { Online: true } report)
             {
-                if (report.Screen < 2) _withoutScreen.Add(panel.Host);
-                else _withoutScreen.Remove(panel.Host);
+                _screens[panel.Host] = report.Screen;
             }
-            if (_withoutScreen.Contains(panel.Host)) continue;
+            if (PacketFor(_screens.GetValueOrDefault(panel.Host, 2), packet) is not { } own) continue;
             if (!_senders.TryGetValue(panel.Host, out var sender)) _senders[panel.Host] = sender = new PixToneSender(panel.Host);
-            try { sender.SendControl(packet); }
+            try { sender.SendControl(own); }
             catch (System.Net.Sockets.SocketException e) { _log.LogDebug("{Host}: {Message}", panel.Host, e.Message); }
         }
     }
