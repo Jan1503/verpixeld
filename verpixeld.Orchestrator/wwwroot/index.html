@@ -2186,11 +2186,6 @@
               <div class="settings-group bitplane-only">
                 <h4 class="settings-group-title">Stream</h4>
                 <div class="settings-row">
-                  <label for="net-mbps">Pacing (Mbit/s)</label>
-                  <input type="number" id="net-mbps" class="settings-input" min="1" max="200" step="1" value="19">
-                  <span class="settings-hint">keep below the panel drain rate</span>
-                </div>
-                <div class="settings-row">
                   <label for="net-bits">Colour bits</label>
                   <select id="net-bits" class="settings-select">
                     <option value="8">8 (triple-buffer)</option>
@@ -2217,7 +2212,7 @@
             <div class="net-live-block" id="net-live-block">
               <h4 class="settings-group-title">Live per panel</h4>
               <p class="settings-hint">
-                The pacing each stream settled on (it starts at the value above and adapts to the panel's acks),
+                The pacing each stream settled on (it adapts to the panel's acks by itself),
                 what it delivers, how long the panel takes to acknowledge a frame, where each frame's time goes and what got lost.
                 Updates every second.
               </p>

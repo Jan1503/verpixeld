@@ -641,7 +641,6 @@ async function loadNetworkConfig() {
 }
 
 function showNetwork(network) {
-  setValue('net-mbps', network.targetMbps);
   if (network.colorBits != null) setValue('net-bits', String(network.colorBits));
   setChecked('net-swap', network.swapRedBlue);
   if (!panelsBusy()) showPanels(network.panels);
@@ -651,7 +650,6 @@ function showNetwork(network) {
 async function saveNetworkStream() {
   try {
     await api.post('/api/settings/network', {
-      targetMbps: num('net-mbps', 19),
       colorBits: num('net-bits', 14),
       swapRedBlue: checked('net-swap'),
       save: true

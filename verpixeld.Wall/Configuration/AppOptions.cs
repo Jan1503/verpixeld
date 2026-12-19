@@ -148,7 +148,11 @@ public class NetworkOptions
     /// <summary>UDP port the receiver listens on.</summary>
     public int Port { get; set; } = 7777;
 
-    /// <summary>Send pacing in Mbit/s. Keep just below the MCU read rate (~19 at 33 MHz SPI) to avoid loss.</summary>
+    /// <summary>
+    ///     Pacing a stream starts with, in Mbit/s; half of it is the lowest it falls to. Panels with firmware 1.11+
+    ///     acknowledge every picture and the pacing adapts by itself, so this is only in the settings file. Older
+    ///     firmware keeps this speed.
+    /// </summary>
     public double TargetMbps { get; set; } = 19.0;
 
     /// <summary>Wall width in pixels. &lt;= 0 derives from the Matrix config.</summary>
