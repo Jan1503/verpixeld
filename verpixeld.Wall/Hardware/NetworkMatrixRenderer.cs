@@ -717,6 +717,19 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
             p.SourceFps, p.SkippedPerSec, p.Skipped, p.IdleMs)).ToList();
     }
 
+    /// <summary>
+    ///     Shows this picture (BGRA in the size of the panel) instead of the wall on one panel for a while. False when
+    ///     the panel gets no stream from here.
+    /// </summary>
+    public bool Show(string host, byte[] picture, TimeSpan time)
+    {
+        PanelPump? pump;
+        lock (_lock) pump = _pumps.FirstOrDefault(p => string.Equals(p.Target.Host, host, StringComparison.OrdinalIgnoreCase));
+        if (pump == null || picture.Length != pump.Target.PixelWidth * pump.Target.PixelHeight * 4) return false;
+        pump.Show(picture, time);
+        return true;
+    }
+
     /// <summary>Latest frame for one panel, sent on its own thread.</summary>
     private sealed class PanelPump
     {
@@ -724,6 +737,8 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
         private readonly System.Diagnostics.Stopwatch _clock = System.Diagnostics.Stopwatch.StartNew();
         private byte[] _inbox = [];
         private bool _has;
+        private byte[]? _show;          // instead of the wall
+        private double _showUntil;
         private double _windowStart;
         private int _windowPosts, _windowSkips;
         private long _skipped;
@@ -779,10 +794,25 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
             _thread.Start();
         }
 
+        public void Show(byte[] picture, TimeSpan time)
+        {
+            lock (_gate)
+            {
+                _show = picture;
+                _showUntil = _clock.Elapsed.TotalSeconds + time.TotalSeconds;
+            }
+            Post(picture);
+        }
+
         public void Post(byte[] crop)
         {
             lock (_gate)
             {
+                if (_show != null)
+                {
+                    if (_clock.Elapsed.TotalSeconds < _showUntil) crop = _show;
+                    else _show = null;
+                }
                 if (_inbox.Length != crop.Length) _inbox = new byte[crop.Length];
                 Buffer.BlockCopy(crop, 0, _inbox, 0, crop.Length);
                 if (_has)

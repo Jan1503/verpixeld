@@ -102,3 +102,19 @@ public class PanelSearchTests
     public void The_own_small_network_is_searched_too() =>
         Assert.Equal(["192.168.1."], Prefixes(["192.168.1.20"], ("192.168.1.7", "255.255.255.0")));
 }
+
+public class PanelIdentityTests
+{
+    [Theory]
+    [InlineData(256, 128, 7)]
+    [InlineData(384, 192, 12)]
+    [InlineData(64, 32, 0)]
+    public void The_picture_fits_the_panel_and_stays_mostly_dark(int width, int height, int number)
+    {
+        var picture = verpixeld.Hardware.PanelIdentity.Draw(width, height, number, "panel-a1b2c3", "192.168.100.200");
+        Assert.Equal(width * height * 4, picture.Length);
+        // A panel fully lit draws more current than some supplies give.
+        var light = Enumerable.Range(0, width * height).Average(i => picture[i * 4 + 1] / 255.0);
+        Assert.InRange(light, 0.02, 0.35);
+    }
+}

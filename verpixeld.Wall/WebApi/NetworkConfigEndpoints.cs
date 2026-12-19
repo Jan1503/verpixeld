@@ -178,17 +178,35 @@ public static class NetworkConfigEndpoints
             }
         });
 
+        // Number on the wall, name and address on the panel itself. Without a host: on every panel of this wall.
         app.MapPost("/api/settings/network/identify", async (HttpContext context) =>
         {
             try
             {
                 using var reader = new StreamReader(context.Request.Body);
                 using var doc = JsonDocument.Parse(await reader.ReadToEndAsync());
-                var host = GetString(doc.RootElement, "host", "");
-                var webPort = (int)GetDouble(doc.RootElement, "webPort", PanelDiscovery.DefaultWebPort);
-                if (string.IsNullOrWhiteSpace(host)) return ApiResponse.Fail("host required");
-                await PanelDiscovery.IdentifyAsync(host, webPort);
-                return ApiResponse.Ok(new { host, webPort }, "Identify flash sent.");
+                var host = GetString(doc.RootElement, "host", "").Trim();
+                var mine = runtime?.Network.StreamTargets() ?? [];
+                var hosts = host.Length > 0 ? [host] : mine.Select(p => p.Host).ToList();
+                var time = TimeSpan.FromSeconds(host.Length > 0 ? 5 : 15);
+                var silent = new List<string>();
+                await Task.WhenAll(hosts.Select(async h =>
+                {
+                    var index = mine.FindIndex(p => string.Equals(p.Host, h, StringComparison.OrdinalIgnoreCase));
+                    if (index >= 0 && mine[index] is { } target && Current() is { } net &&
+                        net.Show(h, PanelIdentity.Draw(target.PixelWidth, target.PixelHeight, index + 1, target.Name, h), time))
+                        return;
+                    if (await PanelDiscovery.QueryStatusAsync(h) is not { } found)
+                    {
+                        lock (silent) silent.Add(h);
+                        return;
+                    }
+                    var (width, height) = PanelIdentity.Size(found);
+                    _ = PanelIdentity.ShowAloneAsync(found, PanelIdentity.Draw(width, height, index + 1, found.DisplayName, found.Host), time, Log);
+                }));
+                return silent.Count > 0
+                    ? ApiResponse.Fail($"No answer from {string.Join(", ", silent)}.")
+                    : ApiResponse.Ok(new { hosts });
             }
             catch (Exception ex)
             {

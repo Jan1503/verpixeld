@@ -97,7 +97,7 @@ function renderList() {
           <div class="net-panel-meta">${describe(p)}<span class="net-online" data-online="${escapeHtml(hostKey(p.host))}"></span></div>
         </div>
         <div class="net-panel-actions">
-          <button type="button" class="btn btn-small btn-secondary" data-action="identify-panel" data-host="${escapeHtml(p.host)}" title="Lights this panel up for a moment">Identify</button>
+          <button type="button" class="btn btn-small btn-secondary" data-action="identify-panel" data-host="${escapeHtml(p.host)}" title="The panel shows its name and address for a moment">Identify</button>
           <button type="button" class="btn btn-small btn-secondary" data-action="remove-panel" data-index="${i}">Remove</button>
         </div>
       </div>`).join('')
@@ -258,9 +258,16 @@ async function removePanel(index) {
   await save();
 }
 
-async function identify(host) {
+/** The panel shows its number, name and address; without a host every panel of this wall does. */
+async function identify(host, wall) {
   try {
-    await api.post('/api/settings/network/identify', { host });
+    if (!wall) return void await api.post('/api/settings/network/identify', { host: host || '' });
+    // A panel of another wall gets its pictures from there, so that one has to show it.
+    const answer = await fetch(`/wall/${encodeURIComponent(wall)}/api/settings/network/identify`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ host })
+    });
+    const body = await answer.json();
+    if (!answer.ok || body.success === false) throw new Error(body.error);
   } catch (error) {
     window.toast?.error('Network', error.message || 'The panel does not answer');
   }
@@ -325,7 +332,7 @@ function openAddDialog() {
       search: () => search(),
       'add-found': el => addPanels([found[Number(el.dataset.index)]]),
       'add-all': () => addPanels(forAll()),
-      'identify-panel': el => identify(el.dataset.host)
+      'identify-panel': el => identify(el.dataset.host, el.dataset.wall)
     },
     submit: { 'add-address': () => addByAddress() }
   });
@@ -374,7 +381,7 @@ function renderFound() {
           <div class="net-panel-meta">${describe(p)}</div>
         </div>
         <div class="net-panel-actions">
-          <button type="button" class="btn btn-small btn-secondary" data-action="identify-panel" data-host="${escapeHtml(p.host)}" title="Lights this panel up for a moment">Identify</button>
+          <button type="button" class="btn btn-small btn-secondary" data-action="identify-panel" data-host="${escapeHtml(p.host)}" data-wall="${escapeHtml(other ? p.usedBy : '')}" title="The panel shows its name and address for a moment">Identify</button>
           ${right}
         </div>
       </div>`;
@@ -421,6 +428,7 @@ onReady(() => {
       'add-panel': () => { if (panels) openAddDialog(); },
       'identify-panel': el => identify(el.dataset.host),
       'remove-panel': el => removePanel(Number(el.dataset.index)),
+      'identify-all': () => identify(),
       'arrange-panels-row': () => arrange(false),
       'arrange-panels-stack': () => arrange(true)
     }
