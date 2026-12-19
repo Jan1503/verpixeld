@@ -203,7 +203,8 @@ public class NetworkOptions
                 Y = p.Y,
                 Width = p.Width,
                 Height = p.Height,
-                Rgb = p.Rgb
+                Rgb = p.Rgb,
+                Name = p.Name?.Trim() ?? ""
             });
         }
 
@@ -221,6 +222,17 @@ public class NetworkOptions
         }
 
         return list;
+    }
+
+    /// <summary>
+    ///     Replace the list. Without a panel the single <see cref="Host"/> goes too, or it would come back as the
+    ///     fallback of <see cref="StreamTargets"/>.
+    /// </summary>
+    public void SetPanels(List<NetworkPanelTarget> panels)
+    {
+        Panels = panels;
+        if (panels.Count == 0) Host = PanelId = "";
+        else SyncPrimary();
     }
 
     /// <summary>Copy the first stream target into Host / Port / PanelId.</summary>
@@ -267,13 +279,18 @@ public class NetworkPanelTarget
     /// <summary>True for a verpixeld receiver, which takes plain RGB frames instead of panel bit planes.</summary>
     public bool Rgb { get; set; }
 
+    /// <summary>What the panel calls itself, for the list in the settings.</summary>
+    public string Name { get; set; } = "";
+
     internal int PixelWidth => Width > 0 ? Math.Min(Width, NetworkWall.MaxWidth) : NetworkWall.PanelWidth;
     internal int PixelHeight => Height > 0 ? Math.Min(Height, NetworkWall.MaxHeight) : NetworkWall.PanelHeight;
 
-    /// <summary>Take over size and format from what the panel says about itself.</summary>
+    /// <summary>Take over size, format, name and (when it was not known) the chip id from what the panel says.</summary>
     internal void Adopt(PixPlane.PanelAnnouncement found)
     {
         Rgb = found.Rgb;
+        Name = found.DisplayName;
+        if (PanelId.Length == 0) PanelId = found.Id;
         if (found.Width <= 0 || found.Height <= 0) return;
         Width = found.Width;
         Height = found.Height;

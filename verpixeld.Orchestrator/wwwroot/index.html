@@ -2150,39 +2150,31 @@
             </h3>
             <div class="tab-section-actions">
               <button class="btn btn-small" data-switch-output="network" data-action="request-output-switch-network">Use this output</button>
-              <button class="btn btn-small" data-action="apply-network-live">Apply (live)</button>
-              <button class="btn btn-small btn-primary" data-action="save-network-config">Save</button>
             </div>
             <span class="tab-section-collapse-icon">▼</span>
           </div>
           <div class="tab-section-body">
-            <p class="settings-hint" style="margin-bottom: 0.75rem;" id="netcfg-status">
-              Drag the panels on the board to place the wall. The same spot clones the picture.
-            </p>
-            <div class="settings-grid">
-              <div class="settings-group">
-                <h4 class="settings-group-title">Target</h4>
-                <div class="settings-row">
-                  <label for="net-host">Panel IP</label>
-                  <input type="text" id="net-host" class="settings-input" placeholder="192.168.10.181" autocomplete="off">
-                  <span class="settings-hint">current DHCP / static IP — or pick a panel below</span>
-                </div>
-                <div class="settings-row">
-                  <label for="net-port">Port</label>
-                  <input type="number" id="net-port" class="settings-input" min="1" max="65535" value="7777">
-                  <span class="settings-hint">UDP listen port</span>
-                </div>
-                <input type="hidden" id="net-panel-id" value="">
-                <div class="net-bound" id="net-bound" hidden>
-                  <span id="net-bound-label"></span>
-                  <button type="button" class="btn btn-small" data-action="unbind-panel">Unbind</button>
-                </div>
-                <div class="net-clone-block">
-                  <div class="settings-hint" style="margin: 0.75rem 0 0.4rem;">More panels</div>
-                  <div id="net-clone-list" class="net-clone-list"></div>
-                  <button type="button" class="btn btn-small" data-action="add-clone-row">Add panel</button>
+            <div class="net-panels-head">
+              <h4 class="settings-group-title">Panels</h4>
+              <button type="button" class="btn btn-small btn-primary" data-action="add-panel">Add panel</button>
+            </div>
+            <div id="net-panels" class="net-panel-list"></div>
+
+            <div class="net-layout-block" id="net-layout-block" hidden>
+              <div class="net-layout-head">
+                <h4 class="settings-group-title">Arrangement</h4>
+                <div class="net-layout-actions">
+                  <button type="button" class="btn btn-small btn-secondary" data-action="arrange-panels-row">Side by side</button>
+                  <button type="button" class="btn btn-small btn-secondary" data-action="arrange-panels-stack">Stack</button>
                 </div>
               </div>
+              <div class="net-layout-scroll">
+                <div id="net-layout-board" class="net-layout-board"></div>
+              </div>
+              <p class="settings-hint" id="net-layout-hint"></p>
+            </div>
+
+            <div class="settings-grid net-stream-grid">
               <div class="settings-group rgb-only">
                 <h4 class="settings-group-title">Stream</h4>
                 <p class="settings-hint">
@@ -2216,19 +2208,10 @@
                   </label>
                   <span class="settings-hint">panel wiring colour order</span>
                 </div>
-              </div>
-            </div>
-
-            <div class="net-layout-block">
-              <div class="net-layout-head">
-                <h4 class="settings-group-title">Arrangement</h4>
-                <div class="net-layout-actions">
-                  <button type="button" class="btn btn-small" data-action="arrange-panels-row">Side by side</button>
-                  <button type="button" class="btn btn-small" data-action="arrange-panels-stack">Stack</button>
+                <div class="settings-row settings-row-actions">
+                  <button type="button" class="btn btn-small btn-primary" data-action="save-network-stream">Save stream</button>
                 </div>
               </div>
-              <div id="net-layout-board" class="net-layout-board"></div>
-              <p class="settings-hint" id="net-layout-hint">Drag a panel. It snaps to the others. Stretch canvases in Studio after the wall grows.</p>
             </div>
 
             <div class="net-live-block" id="net-live-block">
@@ -2262,20 +2245,6 @@
                   </tbody>
                 </table>
               </div>
-            </div>
-
-            <div class="settings-group" style="margin-top: 1rem;">
-              <h4 class="settings-group-title">Find panel</h4>
-              <p class="settings-hint" style="margin-bottom: 0.75rem;">
-                UDP 7778 + <code>panel-xxxxxx.local</code>. <strong>Use</strong> sets the first panel.
-                <strong>Clone</strong> adds another. Place it on the board above. Binding remembers the chip, not the IP.
-                From Docker, type the IP under More panels — the container cannot scan the LAN.
-              </p>
-              <div class="settings-row settings-row-actions">
-                <button type="button" class="btn btn-small btn-primary" id="net-scan-btn" data-action="scan-panels">Scan LAN</button>
-              </div>
-              <div id="net-scan-status" class="settings-hint" style="margin: 0.5rem 0;"></div>
-              <div id="net-panel-list" class="net-panel-list"></div>
             </div>
 
             <label class="draw-checkbox-label bitplane-only" style="margin-top: 1rem;" title="Off sends a neutral curve to the panel. The tuned curves stay saved.">

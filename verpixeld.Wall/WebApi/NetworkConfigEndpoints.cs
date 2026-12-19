@@ -72,7 +72,10 @@ public static class NetworkConfigEndpoints
                 var mbps = GetDouble(root, "targetMbps", fallbackMbps);
                 var bits = (int)GetDouble(root, "colorBits", fallbackBits);
                 var panelId = GetString(root, "panelId", opts?.PanelId ?? "");
-                var panels = ReadPanels(root, host, port, panelId);
+                // Neither a list nor an address: only the stream settings change, the panels stay.
+                var panels = root.TryGetProperty("panels", out _) || root.TryGetProperty("host", out _)
+                    ? ReadPanels(root, host, port, panelId)
+                    : opts?.StreamTargets() ?? [];
                 await AskForSizes(panels);
                 NetworkWall.Normalize(panels);
                 var save = !root.TryGetProperty("save", out var s) || s.ValueKind != JsonValueKind.False;
@@ -84,8 +87,7 @@ public static class NetworkConfigEndpoints
 
                 if (opts != null && net == null)
                 {
-                    opts.Panels = panels;
-                    opts.SyncPrimary();
+                    opts.SetPanels(panels);
                     opts.TargetMbps = mbps;
                     opts.ColorBits = bits;
                     if (swap.HasValue) opts.SwapRedBlue = swap.Value;
@@ -94,7 +96,8 @@ public static class NetworkConfigEndpoints
                 net?.Reconfigure(panels, mbps, bits);
                 if (swap.HasValue) net?.SetSwapRedBlue(swap.Value);
 
-                var wall = NetworkWall.Measure(opts?.StreamTargets() ?? panels);
+                // Without panels the canvas keeps its size: the next one added must not find everything shrunk.
+                var wall = panels.Count > 0 ? NetworkWall.Measure(opts?.StreamTargets() ?? panels) : (canvas.Width, canvas.Height);
                 if (canvas.Width != wall.Width || canvas.Height != wall.Height)
                     canvas.Resize(wall.Width, wall.Height);
                 if (opts != null)
@@ -109,21 +112,21 @@ public static class NetworkConfigEndpoints
                 }
                 if (save) Persist(net, opts, wall.Width, wall.Height);
 
-                var targets = net != null ? (opts?.StreamTargets() ?? panels) : (opts?.StreamTargets() ?? panels);
+                var targets = opts?.StreamTargets() ?? panels;
                 var primary = targets.FirstOrDefault();
-                Console.WriteLine($"[API] Network display -> {string.Join(", ", targets.Select(p => p.Host + ":" + p.Port))} " +
+                Console.WriteLine($"[API] Network display -> {(targets.Count == 0 ? "no panel" : string.Join(", ", targets.Select(p => p.Host + ":" + p.Port)))} " +
                                   $"{bits}-bit {mbps:0.#} Mbit/s save={save}");
 
                 return ApiResponse.Ok(new
                 {
                     supported = true,
                     live = net != null,
-                    host = primary?.Host ?? host,
+                    host = primary?.Host ?? "",
                     port = primary?.Port ?? port,
                     targetMbps = mbps,
                     colorBits = bits,
                     swapRedBlue = swap ?? net?.SwapRedBlue ?? opts?.SwapRedBlue ?? false,
-                    panelId = primary?.PanelId ?? panelId,
+                    panelId = primary?.PanelId ?? "",
                     panels = PanelDtos(targets),
                     wallWidth = wall.Width,
                     wallHeight = wall.Height,
@@ -175,26 +178,6 @@ public static class NetworkConfigEndpoints
             }
         });
 
-        app.MapGet("/api/settings/network/discover", async (HttpContext context) =>
-        {
-            try
-            {
-                var timeoutMs = 2000;
-                if (context.Request.Query.TryGetValue("timeout", out var tq) &&
-                    int.TryParse(tq, out var parsed))
-                    timeoutMs = Math.Clamp(parsed, 500, 4000);
-                var panels = await PanelDiscovery.ScanAsync(TimeSpan.FromMilliseconds(timeoutMs));
-                return ApiResponse.Ok(panels, panels.Count == 0
-                    ? "No panels answered. Check LAN / firmware 1.1+."
-                    : $"Found {panels.Count} panel(s).");
-            }
-            catch (Exception ex)
-            {
-                Log.LogWarning("Panel discover: {Message}", ex.Message);
-                return ApiResponse.Error(ex);
-            }
-        });
-
         app.MapPost("/api/settings/network/identify", async (HttpContext context) =>
         {
             try
@@ -222,7 +205,8 @@ public static class NetworkConfigEndpoints
     private static string GetString(JsonElement root, string name, string fallback) =>
         root.TryGetProperty(name, out var el) && el.ValueKind == JsonValueKind.String ? el.GetString() ?? fallback : fallback;
 
-    private static List<NetworkPanelTarget> ReadPanels(JsonElement root, string host, int port, string panelId)
+    /// <summary>The "panels" list, also when it is empty; without one the single host of older programs.</summary>
+    internal static List<NetworkPanelTarget> ReadPanels(JsonElement root, string host, int port, string panelId)
     {
         if (root.TryGetProperty("panels", out var arr) && arr.ValueKind == JsonValueKind.Array)
         {
@@ -243,10 +227,11 @@ public static class NetworkConfigEndpoints
                     Y = (int)GetDouble(el, "y", 0),
                     Width = (int)GetDouble(el, "width", 0),
                     Height = (int)GetDouble(el, "height", 0),
-                    Rgb = el.TryGetProperty("rgb", out var rgb) && rgb.ValueKind == JsonValueKind.True
+                    Rgb = el.TryGetProperty("rgb", out var rgb) && rgb.ValueKind == JsonValueKind.True,
+                    Name = GetString(el, "name", "")
                 });
             }
-            if (list.Count > 0) return list;
+            return list;
         }
 
         return
@@ -255,9 +240,9 @@ public static class NetworkConfigEndpoints
         ];
     }
 
-    // A panel typed in by hand, or saved before sizes were stored: ask it. No answer leaves the 256×128 default.
+    // A panel typed in by hand, or saved before size and name were stored: ask it. No answer leaves the 256×128 default.
     private static Task AskForSizes(List<NetworkPanelTarget> panels) =>
-        Task.WhenAll(panels.Where(p => p.Width <= 0 || p.Height <= 0).Select(async p =>
+        Task.WhenAll(panels.Where(p => p.Width <= 0 || p.Height <= 0 || string.IsNullOrEmpty(p.Name)).Select(async p =>
         {
             if (await PanelDiscovery.QueryStatusAsync(p.Host) is { } found) p.Adopt(found);
         }));
@@ -351,6 +336,7 @@ public static class NetworkConfigEndpoints
         host = p.Host,
         port = p.Port,
         rgb = p.Rgb,
+        online = p.Send?.Online,
         pacingMbps = R(p.Send?.PacingMbps),
         ceilingMbps = R(p.Send?.CeilingMbps),
         maxMbps = R(p.Send?.MaxMbps),
@@ -388,7 +374,8 @@ public static class NetworkConfigEndpoints
             y = p.Y,
             width = p.Width,
             height = p.Height,
-            rgb = p.Rgb
+            rgb = p.Rgb,
+            name = p.Name
         }).ToArray();
 
     internal static JsonArray PanelsNode(IEnumerable<NetworkPanelTarget> panels)
@@ -406,7 +393,8 @@ public static class NetworkConfigEndpoints
                 ["Y"] = p.Y,
                 ["Width"] = p.Width,
                 ["Height"] = p.Height,
-                ["Rgb"] = p.Rgb
+                ["Rgb"] = p.Rgb,
+                ["Name"] = p.Name ?? ""
             });
         }
         return arr;
@@ -415,8 +403,7 @@ public static class NetworkConfigEndpoints
     private static void Persist(NetworkMatrixRenderer? net, NetworkOptions? opts, int wallWidth, int wallHeight)
     {
         var targets = opts?.StreamTargets() ?? [];
-        var host = targets.FirstOrDefault()?.Host ?? net?.Host ?? opts?.Host;
-        if (string.IsNullOrWhiteSpace(host)) return;
+        var host = targets.FirstOrDefault()?.Host ?? "";
         OutputSettingsEndpoints.PersistSection("Network", new Dictionary<string, JsonNode?>
         {
             ["Host"] = host,
@@ -424,7 +411,7 @@ public static class NetworkConfigEndpoints
             ["TargetMbps"] = net?.TargetMbps ?? opts?.TargetMbps ?? 19,
             ["ColorBits"] = net?.ColorBits ?? opts?.ColorBits ?? 14,
             ["SwapRedBlue"] = net?.SwapRedBlue ?? opts?.SwapRedBlue ?? false,
-            ["PanelId"] = targets.FirstOrDefault()?.PanelId ?? opts?.PanelId ?? "",
+            ["PanelId"] = targets.FirstOrDefault()?.PanelId ?? "",
             ["WallWidth"] = wallWidth,
             ["WallHeight"] = wallHeight,
             ["Panels"] = PanelsNode(targets)

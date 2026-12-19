@@ -3,7 +3,7 @@
    ============================================================================ */
 
 import { api } from '../core/api.js';
-import { refreshStudioDisplay } from './layer-editor.js';
+import { panelsBusy, showOnline, showPanels } from './network-panels.js';
 import { showConfirm } from '../ui/modal.js';
 import { escapeHtml, notifyError, onReady, wire } from '../utils/helpers.js';
 
@@ -85,14 +85,7 @@ async function loadCurrentSettings() {
     setValue('spi-wall-h', spi.wallHeight);
     setChecked('spi-swap', spi.swapRedBlue);
 
-    setValue('net-host', network.host);
-    setValue('net-port', network.port);
-    setValue('net-mbps', network.targetMbps);
-    if (network.colorBits != null) setValue('net-bits', String(network.colorBits));
-    setChecked('net-swap', network.swapRedBlue);
-    setValue('net-panel-id', network.panelId || '');
-    applyPanelLayout(network.panels, network.host);
-    updateBoundBadge();
+    showNetwork(network);
 
     setChecked('ha-enabled', ha.enabled);
     setValue('ha-baseurl', ha.baseUrl);
@@ -641,62 +634,33 @@ async function resetImageCorrection() {
 async function loadNetworkConfig() {
   try {
     const result = await api.get('/api/settings/network');
-    const v = result.data || result;
-    if (!v) return;
-    setValue('net-host', v.host);
-    setValue('net-port', v.port);
-    setValue('net-mbps', v.targetMbps);
-    if (v.colorBits != null) setValue('net-bits', String(v.colorBits));
-    setChecked('net-swap', v.swapRedBlue);
-    setValue('net-panel-id', v.panelId || '');
-    applyPanelLayout(v.panels, v.host);
-    updateBoundBadge();
+    showNetwork(result.data);
   } catch (error) {
     console.error('[SETTINGS] Failed to load network config:', error);
   }
 }
 
-async function applyNetworkConfig(save, opts) {
-  const bindOnly = !!(opts && opts.bindOnly);
-  const body = {
-    host: val('net-host'),
-    port: num('net-port', 7777),
-    targetMbps: num('net-mbps', 19),
-    colorBits: num('net-bits', 14),
-    swapRedBlue: checked('net-swap'),
-    panelId: val('net-panel-id'),
-    panels: readAllPanels(),
-    save: !!save
-  };
-  if (!body.host) { window.toast?.error('Network', 'Enter the panel IP address.'); return false; }
-  const layout = !!(opts && opts.layout);
-  const ticket = layout ? layoutTicket : 0;
-  try {
-    const result = await api.post('/api/settings/network', body);
-    const data = result.data || result;
-    updateBoundBadge();
-    if (data && data.wallWidth > 0 && (!layout || ticket === layoutTicket))
-      syncDisplaySize(data.wallWidth, data.wallHeight);
-    if (layout) {
-      if (!layoutDrag && ticket === layoutTicket && Array.isArray(data.panels))
-        applyPanelLayout(data.panels, data.host || body.host);
-      return true;
-    }
-    rememberPanels(data.panels);
-    renderLayoutBoard();
-    if (bindOnly) return true;
-    const extra = body.panels.length > 1 ? ' +' + (body.panels.length - 1) : '';
-    window.toast?.success('Network',
-      (save ? 'Saved & applied \u2192 ' : 'Applied \u2192 ') + body.host + ':' + body.port + extra);
-    if (save) await maybeOfferSwitch('network');
-    return true;
-  } catch (error) {
-    window.toast?.error('Network', error.message || 'Failed to apply network config');
-    return false;
-  }
+function showNetwork(network) {
+  setValue('net-mbps', network.targetMbps);
+  if (network.colorBits != null) setValue('net-bits', String(network.colorBits));
+  setChecked('net-swap', network.swapRedBlue);
+  if (!panelsBusy()) showPanels(network.panels);
 }
 
-let lastPanelScan = [];
+// The panels save themselves (network-panels.js), so this is only about how they are sent to.
+async function saveNetworkStream() {
+  try {
+    await api.post('/api/settings/network', {
+      targetMbps: num('net-mbps', 19),
+      colorBits: num('net-bits', 14),
+      swapRedBlue: checked('net-swap'),
+      save: true
+    });
+    window.toast?.success('Network', 'Stream settings saved');
+  } catch (error) {
+    window.toast?.error('Network', error.message || 'Failed to save the stream settings');
+  }
+}
 
 // ---- live per-panel stream numbers -------------------------------------------------------------
 
@@ -734,6 +698,7 @@ async function refreshNetLive() {
     const result = await api.get('/api/settings/network/stats');
     const v = result.data || result;
     const panels = Array.isArray(v?.panels) ? v.panels : [];
+    showOnline(panels);
     const cpu = document.getElementById('net-live-cpu');
     if (cpu && v?.cpuPercent != null) {
       const sleeping = panels.some(p => p.sleepPacing);
@@ -779,451 +744,6 @@ async function runCpuProfile() {
 function startNetLive() {
   if (!netLiveTimer) netLiveTimer = setInterval(refreshNetLive, 1000);
   refreshNetLive();
-}
-
-function updateBoundBadge() {
-  const wrap = document.getElementById('net-bound');
-  const label = document.getElementById('net-bound-label');
-  if (!wrap || !label) return;
-  const id = (val('net-panel-id') || '').trim();
-  if (!id) {
-    wrap.hidden = true;
-    label.textContent = '';
-    return;
-  }
-  const hex = id.replace(/[^0-9a-f]/gi, '');
-  const mdns = hex.length >= 12 ? 'panel-' + hex.slice(6, 12) : '';
-  const host = val('net-host') || '';
-  label.textContent = 'Bound to ' + (mdns || id) + (host ? ' @ ' + host : '');
-  wrap.hidden = false;
-}
-
-async function scanPanels() {
-  const btn = document.getElementById('net-scan-btn');
-  const status = document.getElementById('net-scan-status');
-  const list = document.getElementById('net-panel-list');
-  if (btn) btn.disabled = true;
-  if (status) status.textContent = 'Scanning UDP 7778\u2026';
-  if (list) list.innerHTML = '';
-  try {
-    const result = await api.get('/api/settings/network/discover?timeout=2500');
-    const panels = result.data;
-    lastPanelScan = Array.isArray(panels) ? panels : [];
-    rememberPanels(lastPanelScan);
-    renderPanelList(lastPanelScan);
-    if (status) {
-      status.textContent = lastPanelScan.length
-        ? lastPanelScan.length + ' panel(s) found'
-        : (result.message || 'No panels answered. Flash firmware 1.1+ and check the LAN.');
-    }
-  } catch (error) {
-    if (status) status.textContent = error.message || 'Scan failed';
-    window.toast?.error('Network', error.message || 'Scan failed');
-  } finally {
-    if (btn) btn.disabled = false;
-  }
-}
-
-function renderPanelList(panels) {
-  const hostEl = document.getElementById('net-panel-list');
-  if (!hostEl) return;
-  const bound = (val('net-panel-id') || '').toLowerCase();
-  hostEl.innerHTML = panels.map((p, i) => {
-    const id = (p.id || '').toLowerCase();
-    const name = escapeHtml(p.displayName || p.name || p.mdnsHost || p.host || 'panel');
-    const via = (p.via || '').toLowerCase();
-    const oldFw = !p.rgb && (!p.version || p.version === '1.0' || !id);
-    const meta = [
-      p.host,
-      p.width && p.height ? p.width + '\u00d7' + p.height : '',
-      p.rgb ? 'RGB receiver' : (p.colorBits ? p.colorBits + '-bit' : ''),
-      p.version ? 'fw ' + p.version : '',
-      via === 'udp' ? 'UDP 7778' : (via === 'http' ? 'HTTP /status (no 7778)' : via),
-      p.mdnsHost ? p.mdnsHost + '.local' : '',
-      oldFw ? 'OTA 1.1 not applied' : ''
-    ].filter(Boolean).map(escapeHtml).join(' \u00b7 ');
-    const cloned = readClonePanels().some(c =>
-      (c.panelId && c.panelId.toLowerCase() === id) ||
-      (c.host && p.host && c.host.toLowerCase() === String(p.host).toLowerCase()));
-    const boundCls = id && id === bound ? ' is-bound' : (cloned ? ' is-clone' : '');
-    return `<div class="net-panel-card${boundCls}">
-      <div class="net-panel-info">
-        <div class="net-panel-name">${escapeHtml(name)}</div>
-        <div class="net-panel-meta">${meta}</div>
-      </div>
-      <div class="net-panel-actions">
-        <button type="button" class="btn btn-small" data-action="identify-panel" data-index="${i}">Identify</button>
-        <button type="button" class="btn btn-small" data-action="clone-panel" data-index="${i}">Clone</button>
-        <button type="button" class="btn btn-small btn-primary" data-action="use-panel" data-index="${i}">Use</button>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-async function identifyScannedPanel(i) {
-  const p = lastPanelScan[i];
-  if (!p?.host) return;
-  try {
-    await api.post('/api/settings/network/identify', { host: p.host, webPort: p.webPort || 5000 });
-    window.toast?.info('Network', 'Identify flash sent to ' + p.host);
-  } catch (error) {
-    window.toast?.error('Network', error.message || 'Identify failed');
-  }
-}
-
-async function useScannedPanel(i) {
-  const p = lastPanelScan[i];
-  if (!p?.host) return;
-  setValue('net-host', p.host);
-  if (p.udpPort) setValue('net-port', p.udpPort);
-  if (p.colorBits && !p.rgb) setValue('net-bits', String(p.colorBits));
-  setValue('net-panel-id', p.id || '');
-  updateBoundBadge();
-  const ok = await applyNetworkConfig(true, { bindOnly: true });
-  if (!ok) return;
-  window.toast?.success('Network',
-    'Bound to ' + (p.displayName || p.host) + ' — output not switched');
-  renderPanelList(lastPanelScan);
-}
-
-function clonesFrom(panels, primaryHost) {
-  if (!Array.isArray(panels) || panels.length === 0) return [];
-  const primary = (primaryHost || '').trim().toLowerCase();
-  const rest = panels.filter((p, i) => {
-    if (!p || !p.host) return false;
-    if (i === 0 && p.host.trim().toLowerCase() === primary) return false;
-    if (p.host.trim().toLowerCase() === primary && panels[0] && panels[0].host === p.host) return false;
-    return true;
-  });
-  if (panels[0] && String(panels[0].host || '').trim().toLowerCase() === primary)
-    return panels.slice(1).filter(p => p && p.host);
-  return rest;
-}
-
-// What a panel said about itself, by address. Unknown ones count as 256x128 until the server has asked them.
-const netInfo = new Map();
-const hostKey = host => String(host || '').trim().toLowerCase();
-function rememberPanels(panels) {
-  for (const p of Array.isArray(panels) ? panels : [])
-    if (p?.host && p.width > 0 && p.height > 0)
-      netInfo.set(hostKey(p.host), { width: p.width, height: p.height, rgb: !!p.rgb });
-}
-const panelInfo = p => netInfo.get(hostKey(p.host));
-const netW = p => panelInfo(p)?.width || 256;
-const netH = p => panelInfo(p)?.height || 128;
-const NET_SCALE = 0.5;
-const NET_SNAP = 20;
-const NET_MAX_W = 2048;
-const NET_MAX_H = 1024;
-let netPrimary = { x: 0, y: 0 };
-let layoutDrag = null;
-let layoutTicket = 0;
-let layoutChain = Promise.resolve();
-
-function readClonePanels() {
-  return [...document.querySelectorAll('#net-clone-list .net-clone-row')].map(row => ({
-    host: (row.querySelector('[data-clone-host]')?.value || '').trim(),
-    port: parseInt(row.querySelector('[data-clone-port]')?.value, 10) || 7777,
-    panelId: row.dataset.panelId || '',
-    x: parseInt(row.dataset.x, 10) || 0,
-    y: parseInt(row.dataset.y, 10) || 0,
-    enabled: true
-  })).filter(p => p.host);
-}
-
-function readAllPanels() {
-  const primary = {
-    host: val('net-host'),
-    port: num('net-port', 7777),
-    panelId: val('net-panel-id'),
-    x: netPrimary.x || 0,
-    y: netPrimary.y || 0,
-    enabled: true
-  };
-  const clones = readClonePanels().filter(p =>
-    p.host.toLowerCase() !== String(primary.host || '').trim().toLowerCase() || p.port !== primary.port);
-  return [primary, ...clones].map(p => ({ ...p, ...panelInfo(p) }));
-}
-
-function renderCloneRows(clones) {
-  const hostEl = document.getElementById('net-clone-list');
-  if (!hostEl) return;
-  const rows = Array.isArray(clones) ? clones : [];
-  hostEl.innerHTML = rows.map((p, i) => `
-    <div class="net-clone-row" data-panel-id="${escapeHtml(p.panelId || '')}" data-x="${Number(p.x) || 0}" data-y="${Number(p.y) || 0}">
-      <input type="text" class="settings-input" data-clone-host value="${escapeHtml(p.host || '')}" placeholder="192.168.1.51" autocomplete="off">
-      <input type="number" class="settings-input" data-clone-port min="1" max="65535" value="${p.port || 7777}">
-      <button type="button" class="btn btn-small" data-action="remove-clone-row" data-index="${i}">Remove</button>
-    </div>`).join('');
-  hostEl.querySelectorAll('[data-clone-host], [data-clone-port]').forEach(input => {
-    input.addEventListener('change', () => renderLayoutBoard());
-  });
-}
-
-function applyPanelLayout(panels, host) {
-  rememberPanels(panels);
-  const list = Array.isArray(panels) ? panels.filter(p => p && p.host) : [];
-  const primaryHost = String(host || '').trim().toLowerCase();
-  const first = list.find(p => String(p.host).trim().toLowerCase() === primaryHost) || list[0];
-  netPrimary = { x: Number(first?.x) || 0, y: Number(first?.y) || 0 };
-  renderCloneRows(clonesFrom(list, host));
-  renderLayoutBoard();
-}
-
-function localWall(panels) {
-  if (!panels.length) return { w: 256, h: 128, minX: 0, minY: 0 };
-  const minX = Math.min(...panels.map(p => p.x || 0));
-  const minY = Math.min(...panels.map(p => p.y || 0));
-  return {
-    minX, minY,
-    w: Math.max(...panels.map(p => (p.x || 0) - minX + netW(p))),
-    h: Math.max(...panels.map(p => (p.y || 0) - minY + netH(p)))
-  };
-}
-
-function panelsOverlap(panels) {
-  for (let i = 0; i < panels.length; i++) {
-    for (let j = i + 1; j < panels.length; j++) {
-      const a = panels[i], b = panels[j];
-      if ((a.x || 0) < (b.x || 0) + netW(b) && (a.x || 0) + netW(a) > (b.x || 0) &&
-          (a.y || 0) < (b.y || 0) + netH(b) && (a.y || 0) + netH(a) > (b.y || 0))
-        return true;
-    }
-  }
-  return false;
-}
-
-function updateNetStatus(panels) {
-  const status = document.getElementById('netcfg-status');
-  const hint = document.getElementById('net-layout-hint');
-  const wall = localWall(panels);
-  const same = panels.length > 1 && panels.every(p => (p.x || 0) === (panels[0].x || 0) && (p.y || 0) === (panels[0].y || 0));
-  if (status) {
-    status.textContent = panels.length <= 1
-      ? 'One ' + wall.w + '\u00d7' + wall.h + ' panel. Add another IP, then drag the tiles to place the wall.'
-      : (same
-        ? 'Same picture on ' + panels.length + ' panels \u2014 they sit on the same spot.'
-        : 'Wall ' + wall.w + '\u00d7' + wall.h + '. Each panel shows its own part.');
-  }
-  if (hint) {
-    hint.textContent = panelsOverlap(panels)
-      ? 'Panels overlap \u2014 both show the same pixels there.'
-      : 'Drag a panel. It snaps to the others. Stretch canvases in Studio after the wall grows.';
-  }
-}
-
-// Pacing, colour depth, R/B swap and seam correction are for bit-plane panels. A wall of RGB receivers has none
-// of them (.bitplane-only / .rgb-only); on a mixed wall they count for the bit-plane panels.
-function updateReceivers(panels) {
-  const receivers = panels.filter(p => panelInfo(p)?.rgb);
-  document.body.classList.toggle('rgb-wall', receivers.length > 0 && receivers.length === panels.length);
-  document.getElementById('net-receiver-links')?.replaceChildren(...receivers.map(p => {
-    const link = document.createElement('a');
-    link.href = 'http://' + p.host + ':5000/';
-    link.target = '_blank';
-    link.rel = 'noopener';
-    link.textContent = p.host;
-    return link;
-  }));
-}
-
-function syncDisplaySize(w, h) {
-  if (!(w > 0) || !(h > 0)) return;
-  setValue('app-display-width', w);
-  setValue('app-display-height', h);
-  if (typeof refreshStudioDisplay === 'function') refreshStudioDisplay(w, h);
-}
-
-function renderLayoutBoard() {
-  const board = document.getElementById('net-layout-board');
-  if (!board || layoutDrag) return;
-  const panels = readAllPanels().filter(p => p.host);
-  updateNetStatus(panels);
-  updateReceivers(panels);
-  if (!panels.length) {
-    board.innerHTML = '';
-    board.style.width = '';
-    board.style.height = '';
-    return;
-  }
-  const wall = localWall(panels);
-  board.style.width = (wall.w * NET_SCALE) + 'px';
-  board.style.height = (wall.h * NET_SCALE) + 'px';
-  board.innerHTML = panels.map((p, i) => `
-    <div class="net-tile" data-layout-index="${i}" style="left:${((p.x || 0) - wall.minX) * NET_SCALE}px;top:${((p.y || 0) - wall.minY) * NET_SCALE}px;width:${netW(p) * NET_SCALE}px;height:${netH(p) * NET_SCALE}px">
-      <span>${escapeHtml(p.host)}</span>
-      <small>${p.x || 0}, ${p.y || 0}</small>
-    </div>`).join('');
-  board.querySelectorAll('.net-tile').forEach(tile => {
-    tile.addEventListener('pointerdown', onLayoutPointerDown);
-  });
-}
-
-function writePositions(panels) {
-  netPrimary = { x: panels[0]?.x || 0, y: panels[0]?.y || 0 };
-  const rows = [...document.querySelectorAll('#net-clone-list .net-clone-row')];
-  let ci = 1;
-  for (const row of rows) {
-    const host = (row.querySelector('[data-clone-host]')?.value || '').trim();
-    if (!host) continue;
-    const p = panels[ci++];
-    if (!p) break;
-    row.dataset.x = String(p.x || 0);
-    row.dataset.y = String(p.y || 0);
-  }
-}
-
-function nextSlot(panels, added = {}) {
-  const right = panels.reduce((m, p) => Math.max(m, (p.x || 0) + netW(p)), 0);
-  if (right + netW(added) <= NET_MAX_W) return { x: right, y: 0 };
-  const below = panels.reduce((m, p) => Math.max(m, (p.y || 0) + netH(p)), 0);
-  return { x: 0, y: Math.min(below, NET_MAX_H - netH(added)) };
-}
-
-function snapAxis(value, edges) {
-  let best = null;
-  let bestDist = NET_SNAP + 1;
-  for (const t of [0, ...edges]) {
-    const d = Math.abs(value - t);
-    if (d < bestDist) { best = t; bestDist = d; }
-  }
-  if (best != null) return best;
-  const grid = Math.round(value / 32) * 32;
-  return Math.abs(value - grid) <= NET_SNAP ? grid : value;
-}
-
-function onLayoutPointerDown(e) {
-  if (e.button != null && e.button !== 0) return;
-  const tile = e.currentTarget;
-  const index = parseInt(tile.dataset.layoutIndex, 10);
-  const panels = readAllPanels().filter(p => p.host);
-  const p = panels[index];
-  if (!p) return;
-  e.preventDefault();
-  tile.setPointerCapture(e.pointerId);
-  const wall = localWall(panels);
-  layoutDrag = {
-    index, tile, pointerId: e.pointerId,
-    startX: e.clientX, startY: e.clientY,
-    origX: p.x || 0, origY: p.y || 0,
-    minX: wall.minX, minY: wall.minY,
-    x: p.x || 0, y: p.y || 0,
-    w: netW(p), h: netH(p)
-  };
-  tile.classList.add('is-dragging');
-  tile.addEventListener('pointermove', onLayoutPointerMove);
-  tile.addEventListener('pointerup', onLayoutPointerUp);
-  tile.addEventListener('pointercancel', onLayoutPointerUp);
-}
-
-function onLayoutPointerMove(e) {
-  if (!layoutDrag || e.pointerId !== layoutDrag.pointerId) return;
-  const { w, h } = layoutDrag;
-  const others = readAllPanels().filter(p => p.host).filter((_, i) => i !== layoutDrag.index);
-  let x = layoutDrag.origX + Math.round((e.clientX - layoutDrag.startX) / NET_SCALE);
-  let y = layoutDrag.origY + Math.round((e.clientY - layoutDrag.startY) / NET_SCALE);
-  x = snapAxis(x, others.flatMap(o => [o.x || 0, (o.x || 0) + netW(o), (o.x || 0) - w]));
-  y = snapAxis(y, others.flatMap(o => [o.y || 0, (o.y || 0) + netH(o), (o.y || 0) - h]));
-  x = Math.max(0, Math.min(NET_MAX_W - w, x));
-  y = Math.max(0, Math.min(NET_MAX_H - h, y));
-  layoutDrag.x = x;
-  layoutDrag.y = y;
-  layoutDrag.tile.style.left = ((x - layoutDrag.minX) * NET_SCALE) + 'px';
-  layoutDrag.tile.style.top = ((y - layoutDrag.minY) * NET_SCALE) + 'px';
-  const board = document.getElementById('net-layout-board');
-  if (board) {
-    const right = ((x - layoutDrag.minX) + w) * NET_SCALE;
-    const bottom = ((y - layoutDrag.minY) + h) * NET_SCALE;
-    if (parseFloat(board.style.width) < right) board.style.width = right + 'px';
-    if (parseFloat(board.style.height) < bottom) board.style.height = bottom + 'px';
-  }
-  const label = layoutDrag.tile.querySelector('small');
-  if (label) label.textContent = x + ', ' + y;
-}
-
-function onLayoutPointerUp(e) {
-  if (!layoutDrag || (e && e.pointerId != null && e.pointerId !== layoutDrag.pointerId)) return;
-  const tile = layoutDrag.tile;
-  tile.removeEventListener('pointermove', onLayoutPointerMove);
-  tile.removeEventListener('pointerup', onLayoutPointerUp);
-  tile.removeEventListener('pointercancel', onLayoutPointerUp);
-  const panels = readAllPanels().filter(p => p.host);
-  if (panels[layoutDrag.index]) {
-    panels[layoutDrag.index].x = layoutDrag.x;
-    panels[layoutDrag.index].y = layoutDrag.y;
-    writePositions(panels);
-  }
-  layoutDrag = null;
-  renderLayoutBoard();
-  queueLayoutSave();
-}
-
-function queueLayoutSave() {
-  const ticket = ++layoutTicket;
-  layoutChain = layoutChain.catch(() => {}).then(async () => {
-    if (ticket !== layoutTicket) return;
-    await applyNetworkConfig(true, { layout: true });
-  });
-}
-
-function arrangePanels(mode) {
-  const panels = readAllPanels().filter(p => p.host);
-  let at = 0;
-  panels.forEach(p => {
-    if (mode === 'stack') { p.x = 0; p.y = at; at += netH(p); }
-    else { p.x = at; p.y = 0; at += netW(p); }
-  });
-  writePositions(panels);
-  renderLayoutBoard();
-  queueLayoutSave();
-}
-
-function addCloneRow() {
-  const rows = readClonePanels();
-  const slot = nextSlot(readAllPanels());
-  rows.push({ host: '', port: 7777, panelId: '', enabled: true, x: slot.x, y: slot.y });
-  renderCloneRows(rows);
-  renderLayoutBoard();
-  const inputs = document.querySelectorAll('#net-clone-list [data-clone-host]');
-  inputs[inputs.length - 1]?.focus();
-}
-
-function removeCloneRow(i) {
-  const rows = readClonePanels();
-  const hadHost = !!(rows[i] && rows[i].host);
-  rows.splice(i, 1);
-  renderCloneRows(rows);
-  renderLayoutBoard();
-  if (hadHost) queueLayoutSave();
-}
-
-async function cloneScannedPanel(i) {
-  const p = lastPanelScan[i];
-  if (!p?.host) return;
-  const primaryHost = (val('net-host') || '').trim().toLowerCase();
-  const primaryPort = num('net-port', 7777);
-  const port = p.udpPort || 7777;
-  if (p.host.trim().toLowerCase() === primaryHost && port === primaryPort) {
-    window.toast?.info('Network', 'That panel is already the first target.');
-    return;
-  }
-  const rows = readClonePanels().filter(c => c.host.toLowerCase() !== p.host.trim().toLowerCase() || c.port !== port);
-  const slot = nextSlot(readAllPanels(), p);
-  rows.push({ host: p.host, port, panelId: p.id || '', enabled: true, x: slot.x, y: slot.y });
-  renderCloneRows(rows);
-  const ok = await applyNetworkConfig(true, { bindOnly: true });
-  if (!ok) return;
-  window.toast?.success('Network', 'Added ' + p.host + ' \u2014 drag it on the board to place it.');
-  renderPanelList(lastPanelScan);
-  renderLayoutBoard();
-}
-
-async function unbindPanel() {
-  setValue('net-panel-id', '');
-  updateBoundBadge();
-  await applyNetworkConfig(true, { bindOnly: true });
-  window.toast?.info('Network', 'Panel unbound. Host IP is kept.');
-  renderPanelList(lastPanelScan);
 }
 
 const SEAM_KNOT_INS = [0, 32, 64, 96, 128, 160, 192, 224, 255];
@@ -1586,13 +1106,7 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'toggle-hardware-output': () => toggleHardwareOutput(),
     'save-app-settings': () => saveAppSettings(),
     'request-output-switch-network': (el, event) => requestOutputSwitch('network'),
-    'apply-network-live': (el, event) => applyNetworkConfig(false),
-    'save-network-config': (el, event) => applyNetworkConfig(true),
-    'unbind-panel': () => unbindPanel(),
-    'add-clone-row': () => addCloneRow(),
-    'arrange-panels-row': (el, event) => arrangePanels('row'),
-    'arrange-panels-stack': (el, event) => arrangePanels('stack'),
-    'scan-panels': () => scanPanels(),
+    'save-network-stream': () => saveNetworkStream(),
     'run-cpu-profile': () => runCpuProfile(),
     'select-seam-bits-14': (el, event) => selectSeamBits(14),
     'select-seam-bits-8': (el, event) => selectSeamBits(8),
@@ -1612,12 +1126,7 @@ onReady(() => wire(document.getElementById('tab-settings'), {
     'save-image-correction': () => saveImageCorrection(),
     'test-ha-toast': () => testHaToast(),
     'save-home-assistant': () => saveHomeAssistant(),
-    'reload-plugins': () => reloadPlugins(),
-    // rendered lists inside the tab
-    'identify-panel': el => identifyScannedPanel(Number(el.dataset.index)),
-    'clone-panel': el => cloneScannedPanel(Number(el.dataset.index)),
-    'use-panel': el => useScannedPanel(Number(el.dataset.index)),
-    'remove-clone-row': el => removeCloneRow(Number(el.dataset.index))
+    'reload-plugins': () => reloadPlugins()
   },
   change: {
     'select-output-panel': (el, event) => selectOutputPanel(el.value),

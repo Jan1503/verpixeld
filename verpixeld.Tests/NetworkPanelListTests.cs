@@ -58,3 +58,47 @@ public class NetworkPanelListTests
         Assert.Equal("one", net.PanelId);
     }
 }
+
+public class NetworkPanelSettingsTests
+{
+    private static List<NetworkPanelTarget> Read(string json) =>
+        verpixeld.WebApi.NetworkConfigEndpoints.ReadPanels(System.Text.Json.JsonDocument.Parse(json).RootElement, "10.0.0.9", 7777, "x");
+
+    [Fact]
+    public void An_empty_list_is_taken_as_it_is() => Assert.Empty(Read("""{"panels":[]}"""));
+
+    [Fact]
+    public void A_single_host_still_works() => Assert.Equal("10.0.0.9", Assert.Single(Read("""{"host":"10.0.0.9"}""")).Host);
+
+    [Fact]
+    public void Removing_every_panel_does_not_bring_the_first_one_back()
+    {
+        var net = new NetworkOptions();
+        net.SetPanels([new NetworkPanelTarget { Host = "192.168.1.50", PanelId = "one", Name = "left" }]);
+        Assert.Equal("192.168.1.50", net.Host);
+        Assert.Equal("left", Assert.Single(net.StreamTargets()).Name);
+
+        net.SetPanels([]);
+        Assert.Empty(net.StreamTargets());
+        Assert.Equal("", net.Host);
+        Assert.Equal("", net.PanelId);
+    }
+}
+
+public class PanelSearchTests
+{
+    private static IReadOnlyList<string> Prefixes(string[] near, params (string Address, string Mask)[] own) =>
+        PixPlane.PanelDiscovery.Prefixes(near, own.Select(n => (System.Net.IPAddress.Parse(n.Address), System.Net.IPAddress.Parse(n.Mask))).ToList());
+
+    [Fact]
+    public void A_container_searches_the_lan_but_not_its_bridge() =>
+        Assert.Equal(["192.168.1."], Prefixes(["192.168.1.20", "::ffff:192.168.1.99", "172.17.0.1", "192.168.1.50"], ("172.17.0.5", "255.255.0.0")));
+
+    [Fact]
+    public void Only_private_addresses_are_searched() =>
+        Assert.Equal(["10.1.2."], Prefixes(["8.8.8.8", "127.0.0.1", "::1", "nas.local", "", "172.32.0.1", "10.1.2.3"]));
+
+    [Fact]
+    public void The_own_small_network_is_searched_too() =>
+        Assert.Equal(["192.168.1."], Prefixes(["192.168.1.20"], ("192.168.1.7", "255.255.255.0")));
+}

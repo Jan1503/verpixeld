@@ -4,7 +4,7 @@
 
 Saved 2026-08-22 so we do not re-derive this when a second panel exists.
 
-**Placement is implemented** (2026-10-17). Settings → Network lists every panel and shows a board. Drag a tile, or use Side by side / Stack. Each panel keeps a pixel origin (`X`, `Y`). The host composes the bounding box (gaps stay black, overlap is allowed) and sends that panel a 256×128 crop. All origins at (0,0) is still a clone. Saving the layout resizes the compositor live and writes `WallWidth` / `WallHeight` plus `App.DisplayWidth` / `DisplayHeight`. `Network.Host` / `PanelId` stay the first panel.
+**Placement is implemented** (2026-10-17). Settings → Network lists every panel and shows a board; **Add panel** finds new ones and puts each at the next free place. Drag a tile, or use Side by side / Stack. Each panel keeps a pixel origin (`X`, `Y`). The host composes the bounding box (gaps stay black, overlap is allowed) and sends that panel a 256×128 crop. All origins at (0,0) is still a clone. Saving the layout resizes the compositor live and writes `WallWidth` / `WallHeight` plus `App.DisplayWidth` / `DisplayHeight`. `Network.Host` / `PanelId` stay the first panel.
 
 **Not implemented:** shared COMMIT, genlock. Each panel still swaps when its own stream finishes.
 

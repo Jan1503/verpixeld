@@ -119,9 +119,9 @@ export function hideLoading() {
 }
 
 /**
- * Show a generic modal (deprecated - use modal-overlay structure directly)
+ * Show a dialog of your own: the markup of its box. closeModal() closes it, as does a click beside it.
  */
-function showModal(htmlContent, onBackdrop) {
+export function showModal(htmlContent, onBackdrop) {
   const modalOverlay = document.createElement('div');
   modalOverlay.className = 'modal-overlay';
   modalOverlay.dataset.scrollLock = '';

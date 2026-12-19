@@ -63,7 +63,7 @@ Whether you want to show the time, display weather information, run animations, 
 - 📺 **Live Matrix Preview** — Real-time MJPEG stream of the LED matrix output viewable from the web UI, with scalable pixelated rendering
 - 🖥️ **Simulation Mode** — Run the full application without physical LED hardware for development and testing
 - 🔒 **Certificate Management** — Upload custom HTTPS certificates or regenerate self-signed ones through the web interface
-- 📡 **Network panels** — Discover (`VPXD` UDP 7778), bind by chip-id (DHCP-safe), place several 256×128 panels on a wall (drag, side by side, or stacked; same spot clones), identify-flash, live 8/14-bit depth from visible canvases, and a 9-point seam curve for the ICND scan-home columns
+- 📡 **Network panels** — Find them in the network, also from a Docker container, bind by chip-id (DHCP-safe), place several 256×128 panels on a wall (drag, side by side, or stacked; same spot clones), identify-flash, live 8/14-bit depth from visible canvases, and a 9-point seam curve for the ICND scan-home columns
 - 🖥️ **HDMI / SPI outputs** — Drive a sender card via framebuffer, or an RP2040 SPI bridge
 - 🪟 **DeskCast** — Windows region/window capture straight to the panel (PixPlane) or into verpixeld via the Network Stream Player (TPM2.NET)
 
@@ -247,7 +247,7 @@ A second RP2350 can be the wall’s speaker. Add it in Settings → Panels, or t
 
 ### 2026-10-17 — Several network panels on one wall
 
-Settings → Network lists every RP2350. Type the IP — a Docker bridge cannot scan the LAN — or scan when the host can. Each panel is a tile on a board. Drag it, or use **Side by side** / **Stack**. The same spot clones the picture onto every panel. Any other arrangement builds a virtual wall from the bounding box and sends each panel only its own part. A panel reports its size and format when it is added: RP2350 panels are 256×128 and get bit-planes, a verpixeld receiver gets plain RGB in the size of its wall. Both can share one wall. Gaps stay black. Overlap shows the same pixels on both. Saving the layout grows the compositor without a restart. Chip-id binding still resolves every entry at boot.
+Settings → Network lists every panel of the wall. **Add panel** searches the network and adds the ones you pick, or all of them; **Identify** lights one up so you know which is which. In a Docker bridge network, where broadcasts end at the bridge, the search asks every address around the one you opened verpixeld with, around your browser and around the panels it already knows. An address can be typed in too. Every change is saved at once. Each panel is a tile on a board. Drag it, or use **Side by side** / **Stack**. The same spot clones the picture onto every panel. Any other arrangement builds a virtual wall from the bounding box and sends each panel only its own part. A panel reports its size and format when it is added: RP2350 panels are 256×128 and get bit-planes, a verpixeld receiver gets plain RGB in the size of its wall. Both can share one wall. Gaps stay black. Overlap shows the same pixels on both. Saving the layout grows the compositor without a restart. Chip-id binding still resolves every entry at boot.
 
 Video and YouTube started from **Media** follow that live size, so playback covers the whole wall instead of staying on the first panel. Studio scales its stage into the space between the side panes. Canvases that were made for one panel stay where they are until you stretch them.
 
@@ -407,7 +407,7 @@ Per-canvas control: studio inspector / canvas JSON `panelColorBits`. The type li
 | **Hot Reload** | Change content and settings without restarting |
 | **Several walls** | Independent walls on one host, each with its own layouts, schedule and player — see [One host, several walls](#-one-host-several-walls) |
 | **Output backends** | `gpio` / `network` / `hdmi` / `spi` / `simulation` — pick in Settings |
-| **Panel discovery** | LAN scan + bind by `PanelId`; identify flash on the wall |
+| **Panel discovery** | Network search, also from Docker + bind by `PanelId`; identify flash on the wall |
 | **Seam correction** | 9-point 8-bit remap (+ optional gain/lift) for ICND scan-home columns 63/127/191/255 — see [Scan-home seam correction](#scan-home-seam-correction) |
 | **Live colour depth** | 8/14-bit switch from visible canvases, no panel reboot (firmware 1.7+) — see [Live 8/14-bit colour depth](#live-814-bit-colour-depth) |
 | **Image correction** | Global gamma / contrast / brightness / white-balance (all modes) |
@@ -921,6 +921,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 |--------|----------|-------------|
 | `GET` / `POST` | `/api/walls` | All walls with state, size, memory and light (on, brightness, night mode), plus id, version and API level of the host / add one `{name, host}` |
 | `PUT` / `DELETE` | `/api/walls/{id}` | Rename `{name}` / remove |
+| `GET` | `/api/walls/panels` | LED panels found in the network and the wall that uses each (UDP 7778 + HTTP `/status`, takes about 3 s); `?address=` asks only that one |
 | `POST` | `/api/walls/light` | Switch or dim all walls: `{on, brightness, nightMode}`, each optional (brightness 1–100) |
 | `POST` | `/api/walls/{id}/light` | The same for one wall |
 | `POST` | `/api/walls/{id}/restart` | Restart one wall |
@@ -990,7 +991,6 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `POST` | `/api/settings/certificate/regenerate` | Regenerate self-signed certificate |
 | `GET` | `/api/settings/outputs` | Snapshot of active/saved output mode and per-backend options |
 | `PUT` | `/api/settings/output` | Switch output mode (`gpio` / `network` / `hdmi` / `spi` / `simulation`) |
-| `GET` | `/api/settings/network/discover` | LAN scan for verpixeld-panel (UDP 7778 + HTTP `/status`) |
 | `GET` | `/api/settings/network/stats` | Live per panel stream: pacing now / learned ceiling, sent Mbit/s, fps sent / unchanged / composed, time per frame for pack / send / ack wait / idle, ack round trip avg / max, ack timeouts, key requests, frames skipped while the panel was busy (shown under Settings → Network → Live per panel) |
 | `GET` | `/api/diag/cpu-profile?seconds=10` | CPU profile of the wall process (EventPipe sample profiler, 2..30 s): busy share per thread, entry point and method; button "CPU profile" under Settings → Network |
 | `POST` | `/api/settings/network/identify` | Flash the bound panel |

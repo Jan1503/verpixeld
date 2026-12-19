@@ -21,6 +21,7 @@ GET /api/settings/certificate
 GET /api/system/logs
 GET /api/system/logs/poll
 GET /api/walls
+GET /api/walls/panels
 GET /health
 GET /test
 GET /wall/{id}

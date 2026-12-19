@@ -523,24 +523,6 @@
   font-size: 0.75rem;
 }
 
-.net-bound {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--spacing-sm);
-  margin-top: 0.5rem;
-  padding: 0.4rem 0.6rem;
-  background: rgba(16, 185, 129, 0.08);
-  border: 1px solid rgba(16, 185, 129, 0.35);
-  border-radius: var(--radius-md);
-  font-size: 0.8rem;
-  color: var(--color-text-primary);
-}
-
-.net-bound[hidden] {
-  display: none;
-}
-
 .net-panel-list {
   display: flex;
   flex-direction: column;
@@ -562,12 +544,9 @@
   border-color: var(--color-accent);
 }
 
-.net-panel-card.is-bound {
-  border-color: var(--color-success, #10b981);
-  background: rgba(16, 185, 129, 0.06);
-}
-
+/* the number stays at the left, the buttons at the right */
 .net-panel-info {
+  flex: 1;
   min-width: 0;
 }
 
@@ -588,30 +567,82 @@
   gap: 0.35rem;
 }
 
-.net-clone-block {
-  margin-top: 0.25rem;
-}
-
-.net-clone-list {
+.net-panels-head,
+.net-add-status {
   display: flex;
-  flex-direction: column;
-  gap: 0.4rem;
-  margin-bottom: 0.45rem;
-}
-
-.net-clone-row {
-  display: grid;
-  grid-template-columns: 1fr 6.5rem auto;
-  gap: 0.4rem;
   align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.6rem;
 }
 
-.net-clone-row .settings-input {
-  width: 100%;
+.net-panels-head .settings-group-title {
+  margin: 0;
 }
 
-.net-panel-card.is-clone {
-  border-color: var(--color-accent);
+.net-panels-empty {
+  padding: 1.25rem;
+  text-align: center;
+  color: var(--color-text-secondary);
+  border: 1px dashed var(--color-border);
+  border-radius: var(--radius-md);
+}
+
+.net-panel-number {
+  flex: none;
+  width: 1.6rem;
+  line-height: 1.6rem;
+  text-align: center;
+  font-weight: 600;
+  font-size: 0.8rem;
+  color: var(--color-text-primary);
+  background: rgba(59, 130, 246, 0.22);
+  border-radius: var(--radius-sm);
+}
+
+.net-panel-taken {
+  align-self: center;
+  font-size: 0.8rem;
+  color: var(--color-text-muted);
+}
+
+.net-online:not(:empty)::before {
+  content: "\25CF";
+  margin: 0 0.3rem 0 0.6rem;
+  color: var(--color-warning, #f59e0b);
+}
+
+.net-online.is-online::before {
+  color: var(--color-success, #10b981);
+}
+
+.net-add-dialog {
+  width: min(36rem, 94vw);
+}
+
+.net-add-status {
+  color: var(--color-text-secondary);
+  font-size: 0.9rem;
+}
+
+.net-add-manual {
+  margin-top: 1rem;
+  font-size: 0.85rem;
+  color: var(--color-text-secondary);
+}
+
+.net-add-manual > div {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.35rem;
+}
+
+.net-stream-grid {
+  margin-top: 1rem;
+}
+
+.net-layout-scroll {
+  overflow-x: auto;
 }
 
 .net-layout-block {

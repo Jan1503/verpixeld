@@ -224,18 +224,18 @@ public sealed class NetworkMatrixRenderer : IMatrixRenderer, IDisposable
                 Y = p.Y,
                 Width = p.Width,
                 Height = p.Height,
-                Rgb = p.Rgb
+                Rgb = p.Rgb,
+                Name = p.Name
             }).ToList();
             NetworkWall.Normalize(placed);
-            _options.Panels = placed;
-            _options.SyncPrimary();
-            var wall = NetworkWall.Measure(_options.StreamTargets());
-            _options.WallWidth = wall.Width;
-            _options.WallHeight = wall.Height;
+            _options.SetPanels(placed);
+            if (placed.Count > 0)   // without panels the wall keeps its size until the next one is added
+                (_options.WallWidth, _options.WallHeight) = NetworkWall.Measure(_options.StreamTargets());
             _options.TargetMbps = targetMbps is > 0 and <= 1000 ? targetMbps : _options.TargetMbps;
             _options.ColorBits = colorBits is 8 or 10 or 13 or 14 ? colorBits : _options.ColorBits;
 
-            if (_streamers.Count != 0)
+            // Not "while something streams": the list may have been empty. A depth switch opens them itself at its end.
+            if (_sender != null && Volatile.Read(ref _switching) == 0)
             {
                 WaitSenderIdleUnlocked();
                 OpenStreamersUnlocked();

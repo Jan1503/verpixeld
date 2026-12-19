@@ -34,6 +34,22 @@ public static class WallEndpoints
             })
         }));
 
+        // LED panels in the network, also from a container: see SearchNear. With an address only that one is asked.
+        app.MapGet("/api/walls/panels", (HttpContext context, string? address) => Guard(async () =>
+        {
+            IReadOnlyList<PanelAnnouncement> found;
+            if (string.IsNullOrWhiteSpace(address))
+                found = await PanelDiscovery.ScanAsync(TimeSpan.FromSeconds(2.5), near: SearchNear(context), ct: context.RequestAborted);
+            else
+                found = await PanelDiscovery.QueryStatusAsync(address.Trim(), ct: context.RequestAborted) is { } one ? [one] : [];
+            return ApiResponse.Ok(found.Select(p => new
+            {
+                id = p.Id, name = p.DisplayName, host = p.Host, port = p.UdpPort, webPort = p.WebPort,
+                width = p.Width, height = p.Height, colorBits = p.ColorBits, rgb = p.Rgb, version = p.Version,
+                usedBy = UserOf(p.Host)?.Id, usedByName = UserOf(p.Host)?.Name
+            }));
+        }));
+
         app.MapPost("/api/walls", (WallRequest body) => Guard(async () =>
         {
             var address = body.Host?.Trim() ?? "";
@@ -112,8 +128,19 @@ public static class WallEndpoints
         });
         app.MapFallback("{**path}", context => forwarder.SendAsync(context, store.Default, RawTarget(context)));
 
-        string? InUse(string address) => store.All.FirstOrDefault(w =>
-            processes.StatusOf(w.Id).Status?.Hosts.Any(h => string.Equals(h.Trim(), address.Trim(), StringComparison.OrdinalIgnoreCase)) == true)?.Name;
+        // Where panels may be: next to those we know, next to this host as the browser addresses it, and next to the
+        // browser. From a container none of these networks can be seen, and broadcasts do not reach them.
+        IEnumerable<string> SearchNear(HttpContext context) =>
+            store.All.SelectMany(w => processes.StatusOf(w.Id).Status?.Hosts ?? [])
+                .Concat(panels.Current.Panels.Select(p => p.Host))
+                .Append(context.Request.Host.Host)
+                .Append(Uri.TryCreate(store.Address, UriKind.Absolute, out var address) ? address.Host : "")
+                .Append(context.Connection.RemoteIpAddress?.ToString() ?? "");
+
+        string? InUse(string address) => UserOf(address)?.Name;
+
+        Wall? UserOf(string address) => store.All.FirstOrDefault(w =>
+            processes.StatusOf(w.Id).Status?.Hosts.Any(h => string.Equals(h.Trim(), address.Trim(), StringComparison.OrdinalIgnoreCase)) == true);
     }
 
     private static void CheckLight(WallLight light)

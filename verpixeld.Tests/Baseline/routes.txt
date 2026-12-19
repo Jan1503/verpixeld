@@ -118,7 +118,6 @@ GET /api/settings
 GET /api/settings/homeassistant
 GET /api/settings/image-correction
 GET /api/settings/network
-GET /api/settings/network/discover
 GET /api/settings/network/stats
 GET /api/settings/outputs
 GET /api/settings/seam
