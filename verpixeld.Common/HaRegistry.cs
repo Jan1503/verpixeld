@@ -88,7 +88,9 @@ public sealed class HaRegistry
         if (!entity.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object) return null;
         foreach (var key in new[] { "display_precision", "suggested_display_precision" })
             if (options.TryGetProperty("sensor", out var of) && of.ValueKind == JsonValueKind.Object &&
-                of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var decimals)) return decimals;
+                of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var decimals))
+                // What an integration suggests is often more than a wall has use for ("389.930 W"); what the user chose counts.
+                return key == "display_precision" || decimals <= 1 ? decimals : null;
         return null;
     }
 

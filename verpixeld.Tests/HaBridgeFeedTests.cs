@@ -19,6 +19,8 @@ public class HaBridgeFeedTests
         fake.States.Add(FakeHomeAssistant.State("sensor.power", "12.34", ("unit_of_measurement", "W")));
         fake.Entities.Add(new JsonObject { ["entity_id"] = "sensor.power",
             ["options"] = new JsonObject { ["sensor"] = new JsonObject { ["display_precision"] = 1 } } });
+        fake.Entities.Add(new JsonObject { ["entity_id"] = "sensor.meter",
+            ["options"] = new JsonObject { ["sensor"] = new JsonObject { ["suggested_display_precision"] = 3 } } });
         fake.Dashboards["wall-board"] = Board("One");
         fake.Forecast.Add(new JsonObject { ["datetime"] = "2030-01-02T11:00:00+00:00", ["condition"] = "snowy", ["temperature"] = 1, ["templow"] = -4.5 });
         fake.History = """[[{"state":"1","last_changed":"2030-01-01T10:00:00+00:00"},{"state":"2","last_changed":"2030-01-01T11:00:00+00:00"}]]""";
@@ -50,6 +52,7 @@ public class HaBridgeFeedTests
             HomeAssistantBridge.RequestHistory("sensor.power", 24);
             await Until(() => HomeAssistantBridge.GetHistory("sensor.power").Length >= 2);
             await Until(() => HomeAssistantBridge.Precisions.GetValueOrDefault("sensor.power") == 1);
+            Assert.False(HomeAssistantBridge.Precisions.ContainsKey("sensor.meter"));
         }
         finally
         {
