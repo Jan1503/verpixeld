@@ -488,7 +488,7 @@ public static class CanvasEndpoints
                 var y = src.YPos + grid;
                 if (x + src.Width > dispW) x = Math.Max(0, dispW - src.Width);
                 if (y + src.Height > dispH) y = Math.Max(0, dispH - src.Height);
-                var z = canvasManager.GetCanvasesByZOrder().Select(c => c.ZOrder).DefaultIfEmpty(0).Max() + 1;
+                var z = canvasManager.GetCanvasesByZOrder().Where(c => !SystemOverlayCanvases.IsSystem(c.Name) && c.Name != ShowService.CanvasName).Select(c => c.ZOrder).DefaultIfEmpty(0).Max() + 1;
 
                 var copy = layoutManager.CreateCustomCanvas(name, x, y, src.Width, src.Height, z);
                 copy.Opacity = src.Opacity;

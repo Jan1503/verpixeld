@@ -108,6 +108,18 @@ public sealed class StateAndShowEndpointsTests(HostFixture host) : IAsyncLifetim
     }
 
     [Fact]
+    public async Task It_covers_canvases_that_lie_very_high()
+    {
+        await host.PostJson("/api/canvas/create", new { name = "High", x = 0, y = 0, width = 8, height = 8, zOrder = 400 });
+        await host.PostJson("/api/show", new { image = Picture });
+        Assert.True(Canvas!.ZOrder > 400);
+        await host.Delete("/api/show");
+        await host.PostJson("/api/canvas/High/remove");
+        await host.PostJson("/api/show", new { image = Picture });
+        Assert.Equal(335, Canvas!.ZOrder);
+    }
+
+    [Fact]
     public async Task A_canvas_removed_in_Studio_ends_it()
     {
         await host.PostJson("/api/show", new { image = Picture });

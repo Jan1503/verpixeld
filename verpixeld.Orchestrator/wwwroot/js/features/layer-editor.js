@@ -1043,10 +1043,15 @@ function removeDrawBox() {
   document.getElementById('le-drawbox')?.remove();
 }
 
+/** The highest z-order of the layout. Toasts, alerts and what is shown for a while stay above it. */
+function topOfLayout() {
+  return layerEditor.canvases.filter(c => !c.isSystem && c.name !== 'Show').reduce((m, c) => Math.max(m, c.zOrder), 0);
+}
+
 async function leCreateCanvas(geom, name) {
   const existing = layerEditor.canvases.map(c => c.name);
   if (!name) { let n = 1; do { name = 'Overlay' + n++; } while (existing.includes(name)); }
-  const maxZ = layerEditor.canvases.reduce((m, c) => Math.max(m, c.zOrder), 0);
+  const maxZ = topOfLayout();
   try {
     await window.api.post('/api/canvas/create', {
       name, x: geom.x, y: geom.y, width: geom.width, height: geom.height, zOrder: maxZ + 1
@@ -1172,7 +1177,7 @@ async function layerEditorAdd() {
   const existing = layerEditor.canvases.map(c => c.name);
   let n = 1, name;
   do { name = 'Overlay' + n++; } while (existing.includes(name));
-  const maxZ = layerEditor.canvases.reduce((m, c) => Math.max(m, c.zOrder), 0);
+  const maxZ = topOfLayout();
   const w = Math.max(layerEditor.grid * 2, Math.round(layerEditor.dispW / 2));
   const h = Math.max(layerEditor.grid * 2, Math.round(layerEditor.dispH / 2));
   try {

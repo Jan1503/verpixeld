@@ -119,7 +119,9 @@ public sealed class ShowService : IDisposable
 
     private void Put(Show show, Action<Canvas> draw)
     {
-        var canvas = _layout.CreateCustomCanvas(CanvasName, 0, 0, _canvases.Width, _canvases.Height, ZOrder);
+        // Studio used to put new canvases above everything, so layouts may reach higher than they should.
+        var top = _canvases.GetCanvasesByZOrder().Where(c => !SystemOverlayCanvases.IsSystem(c.Name)).Select(c => c.ZOrder).DefaultIfEmpty(0).Max();
+        var canvas = _layout.CreateCustomCanvas(CanvasName, 0, 0, _canvases.Width, _canvases.Height, Math.Max(ZOrder, top + 1));
         try
         {
             draw(canvas);
