@@ -57,7 +57,8 @@ public sealed partial class HaBridgeFeed : BackgroundService
         HomeAssistantBridge.Precisions = registry.Entities.Values.Where(e => e.Decimals != null)
             .ToDictionary(e => e.EntityId, e => e.Decimals!.Value, StringComparer.OrdinalIgnoreCase);
         HomeAssistantBridge.Rooms = registry.Areas.Values.Select(a => new HaRoom(a.Id, a.Name,
-            a.FloorId != null && registry.Floors.TryGetValue(a.FloorId, out var floor) ? floor.Level : null, a.TemperatureEntity, a.HumidityEntity)).ToArray();
+            a.FloorId != null && registry.Floors.TryGetValue(a.FloorId, out var floor) ? floor.Level : null, a.TemperatureEntity, a.HumidityEntity,
+            a.FloorId != null && registry.Floors.TryGetValue(a.FloorId, out var named) ? named.Name : null)).ToArray();
         HomeAssistantBridge.Places = registry.Entities.Values.Where(e => !e.Hidden)
             .ToDictionary(e => e.EntityId, e => new HaPlace(e.AreaId, e.DeviceId, e.Auxiliary), StringComparer.OrdinalIgnoreCase);
     }

@@ -94,7 +94,7 @@ public class HaBridgeFeedTests
         try
         {
             await Until(() => HomeAssistantBridge.Rooms.Count == 1 && HomeAssistantBridge.Places.Count == 1);
-            Assert.Equal(new HaRoom("bath", "Bath", 1, "sensor.warm"), HomeAssistantBridge.Rooms[0]);
+            Assert.Equal(new HaRoom("bath", "Bath", 1, "sensor.warm", Floor: "Up"), HomeAssistantBridge.Rooms[0]);
             Assert.Equal(new HaPlace("bath", null, true), HomeAssistantBridge.Places["sensor.warm"]);
             Assert.Null(HomeAssistantBridge.Energy);
 
