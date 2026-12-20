@@ -441,7 +441,9 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 - **HA Dashboard** — a dashboard made in Home Assistant, with its sections, widths, views and visibility, or a plain list of entities. Cards: tile, entity, entities, glance, gauge, history graph, weather, thermostat, media, clock, markdown and more. The account of the token needs access to the dashboard
   - `template:home` — clock, weather with a moving sky, the temperature of every room, and one line for lights, open windows and who is at home. It needs rooms (areas) in Home Assistant; a temperature sensor chosen in the settings of a room is the one shown
   - `template:energy` — where power comes from and what uses it, and the hours of today. It needs the energy dashboard of Home Assistant
-  - `template:home-demo`, `template:energy-demo` — the same with made-up values, without Home Assistant
+  - `template:security` — a shield for "all secure", "open" or "alarm", with locks, doors and windows, smoke and water detectors, motion, who is at home and what happened last. A contact that does not report is shown as such, not as closed. It only shows what Home Assistant knows and is no alarm system
+  - `template:room` — one room: temperature now and over the last 24 hours, humidity, lights, windows, heating, CO₂, music, motion. Pick the room under `View`; without one all rooms take turns
+  - `template:home-demo`, `template:energy-demo`, `template:security-demo`, `template:room-demo` — the same with made-up values, without Home Assistant
   - If one takes the wrong sensor, name the right one in `Use Entities` or the wrong one in `Leave Out Entities`
 - **HA Sensor** — one entity: value + unit + icon, threshold colouring, on/off badge, “last changed” age, state remapping, optional history sparkline
 - **HA Grid** — several entities on one canvas

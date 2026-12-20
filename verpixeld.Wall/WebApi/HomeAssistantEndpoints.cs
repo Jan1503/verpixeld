@@ -33,7 +33,7 @@ public static class HomeAssistantEndpoints
             ApiResponse.Ok(HomeAssistantBridge.Dashboards.Concat(HomeAssistantBridge.ReadyMade()).Select(d => new
             {
                 path = d.Path, title = d.Title,
-                views = HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path, []).Select(v => new { title = v.Title, view = v.View })
+                views = (HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path) ?? HomeAssistantBridge.ReadyMadeViews(d.Path)).Select(v => new { title = v.Title, view = v.View })
             })));
 
         // List known entities. ?q= searches name/id; ?domain=sensor limits to that HA domain.

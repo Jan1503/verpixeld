@@ -50,11 +50,11 @@ function Publish-Plugin($projPath, $destRoot) {
     $tmp = Join-Path $destRoot ("_tmp_" + $name)
     if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
 
-    dotnet publish $projPath -c Release -o $tmp --nologo | Out-Null
+    $log = dotnet publish $projPath -c Release -o $tmp --nologo
     if ($LASTEXITCODE -ne 0) {
-        Write-Warning "  publish failed: $name (skipping)"
-        if (Test-Path $tmp) { Remove-Item $tmp -Recurse -Force }
-        return
+        # An image without one of its plugins looks fine until somebody misses it.
+        $log | Select-String "error" | Select-Object -First 5 | ForEach-Object { Write-Host $_ }
+        throw "publish failed: $name - no image was built"
     }
 
     $dest = Join-Path $destRoot $name
