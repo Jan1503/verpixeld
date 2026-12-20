@@ -28,8 +28,9 @@ public static class HomeAssistantEndpoints
             ApiResponse.Ok(app.Services.GetRequiredService<HaWallDevice>().Status()));
 
         // The dashboards that can be on the wall (extension "HA Dashboard"); the default one has an empty path.
+        // The ready-made ones come last; those with made-up values are there without Home Assistant too.
         app.MapGet("/api/homeassistant/dashboards", () =>
-            ApiResponse.Ok(HomeAssistantBridge.Dashboards.Select(d => new
+            ApiResponse.Ok(HomeAssistantBridge.Dashboards.Concat(HomeAssistantBridge.ReadyMade()).Select(d => new
             {
                 path = d.Path, title = d.Title,
                 views = HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path, []).Select(v => new { title = v.Title, view = v.View })

@@ -2,8 +2,8 @@ using System.Text.Json;
 
 namespace verpixeld.Common;
 
-/// <summary>One HA area (room) and the floor it is on.</summary>
-public sealed record HaArea(string Id, string Name, string? FloorId);
+/// <summary>One HA area (room), the floor it is on and the sensors its settings name.</summary>
+public sealed record HaArea(string Id, string Name, string? FloorId, string? TemperatureEntity = null, string? HumidityEntity = null);
 
 /// <summary>One HA floor; Level orders them (EG 0, OG 1, ...).</summary>
 public sealed record HaFloor(string Id, string Name, int Level);
@@ -51,7 +51,8 @@ public sealed class HaRegistry
         var areas = new Dictionary<string, HaArea>(StringComparer.Ordinal);
         foreach (var a in Items(areasJson))
             if (Str(a, "area_id") is { } id)
-                areas[id] = new HaArea(id, Str(a, "name") ?? id, Str(a, "floor_id"));
+                areas[id] = new HaArea(id, Str(a, "name") ?? id, Str(a, "floor_id"),
+                    Str(a, "temperature_entity_id"), Str(a, "humidity_entity_id"));
 
         var floors = new Dictionary<string, HaFloor>(StringComparer.Ordinal);
         if (floorsJson != null)

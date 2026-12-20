@@ -43,6 +43,18 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
     /// <summary>The answer to the list of registry entries.</summary>
     public JsonArray Entities { get; } = [];
 
+    /// <summary>The answer to the list of rooms.</summary>
+    public JsonArray Areas { get; } = [];
+
+    /// <summary>The answer to the list of floors.</summary>
+    public JsonArray Floors { get; } = [];
+
+    /// <summary>The settings of the energy dashboard; null if it was never set up.</summary>
+    public JsonObject? Energy { get; set; }
+
+    /// <summary>Rows by statistic, by period ("5minute" or "hour").</summary>
+    public ConcurrentDictionary<string, JsonObject> Statistics { get; } = new();
+
     public string Url { get; private set; } = "";
 
     private FakeHomeAssistant()
@@ -90,9 +102,10 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
     /// <summary>Ends the connection without a goodbye, as a restart does.</summary>
     public void Drop() => _socket?.Abort();
 
-    private async Task SendAsync(JsonObject message)
+    /// <param name="to">Who asked; events go to the latest connection.</param>
+    private async Task SendAsync(JsonObject message, WebSocket? to = null)
     {
-        if (_socket is not { } socket) return;
+        if ((to ?? _socket) is not { } socket) return;
         await _send.WaitAsync();
         try
         {
@@ -109,16 +122,16 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
         _socket = socket;
         try
         {
-            await SendAsync(new JsonObject { ["type"] = "auth_required" });
+            await SendAsync(new JsonObject { ["type"] = "auth_required" }, socket);
             var login = await ReceiveAsync(socket);
             if ((string?)login?["access_token"] != Token)
             {
-                await SendAsync(new JsonObject { ["type"] = "auth_invalid" });
+                await SendAsync(new JsonObject { ["type"] = "auth_invalid" }, socket);
                 return;
             }
-            await SendAsync(new JsonObject { ["type"] = "auth_ok" });
+            await SendAsync(new JsonObject { ["type"] = "auth_ok" }, socket);
             Interlocked.Increment(ref Connections);
-            while (await ReceiveAsync(socket) is { } command) await AnswerAsync(command);
+            while (await ReceiveAsync(socket) is { } command) await AnswerAsync(command, socket);
         }
         catch (Exception e) when (e is WebSocketException or OperationCanceledException or ObjectDisposedException or IOException)
         {
@@ -126,23 +139,23 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
         }
     }
 
-    private async Task AnswerAsync(JsonObject command)
+    private async Task AnswerAsync(JsonObject command, WebSocket socket)
     {
         var id = (int)command["id"]!;
         var type = (string)command["type"]!;
         if (type == "ping")
         {
-            await SendAsync(new JsonObject { ["id"] = id, ["type"] = "pong" });
+            await SendAsync(new JsonObject { ["id"] = id, ["type"] = "pong" }, socket);
             return;
         }
 
         if (type == "mqtt/subscribe") Subscribed.Enqueue((string)command["topic"]!);
         if (type == "call_service" && (string?)command["domain"] == "mqtt")
             Published.Enqueue(((string)command["service_data"]!["topic"]!, (string)command["service_data"]!["payload"]!));
-        if (type == "lovelace/config" && !Dashboards.ContainsKey((string?)command["url_path"] ?? ""))
+        if (type == "lovelace/config" && !Dashboards.ContainsKey((string?)command["url_path"] ?? "") || type == "energy/get_prefs" && Energy == null)
         {
             await SendAsync(new JsonObject { ["id"] = id, ["type"] = "result", ["success"] = false,
-                ["error"] = new JsonObject { ["code"] = "config_not_found", ["message"] = "No config found." } });
+                ["error"] = new JsonObject { ["code"] = "config_not_found", ["message"] = "No config found." } }, socket);
             return;
         }
         await SendAsync(new JsonObject
@@ -158,11 +171,16 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
                 "lovelace/dashboards/list" => new JsonArray(Dashboards.Keys.Where(k => k.Length > 0)
                     .Select(k => (JsonNode)new JsonObject { ["url_path"] = k, ["title"] = "The " + k }).ToArray()),
                 "config/entity_registry/list" => Entities.DeepClone(),
+                "config/area_registry/list" => Areas.DeepClone(),
+                "config/floor_registry/list" => Floors.DeepClone(),
+                "energy/get_prefs" => Energy!.DeepClone(),
+                "recorder/statistics_during_period" => new JsonObject((Statistics.GetValueOrDefault((string)command["period"]!) ?? [])
+                    .Where(s => command["statistic_ids"]!.AsArray().Any(id => (string?)id == s.Key)).Select(s => KeyValuePair.Create(s.Key, s.Value?.DeepClone()))),
                 "call_service" when (string?)command["service"] == "get_forecasts" => new JsonObject { ["response"] =
                     new JsonObject { [(string)command["target"]!["entity_id"]!] = new JsonObject { ["forecast"] = Forecast.DeepClone() } } },
                 _ => type.EndsWith("/list", StringComparison.Ordinal) ? new JsonArray() : null
             }
-        });
+        }, socket);
     }
 
     private static async Task<JsonObject?> ReceiveAsync(WebSocket socket)

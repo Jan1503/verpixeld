@@ -417,6 +417,46 @@ public sealed class HomeAssistantService
                 ReadAttr(f, "condition") ?? "", Number(f, "temperature"), Number(f, "templow"))).ToArray();
     }
 
+    // ---- energy ---------------------------------------------------------------------------------
+
+    /// <summary>What the energy dashboard is made of, nothing if it was never set up; null when there was no answer.</summary>
+    public async Task<HaEnergyPrefs?> EnergyPrefsAsync()
+    {
+        var answer = await RequestAsync(new { type = "energy/get_prefs" }, TimeSpan.FromSeconds(15));
+        if (answer == null) return null;
+        using var doc = JsonDocument.Parse(answer);
+        return Succeeded(doc.RootElement) && doc.RootElement.TryGetProperty("result", out var result) ? HaEnergyPrefs.Parse(result) : HaEnergyPrefs.None;
+    }
+
+    /// <summary>kWh by statistic for each hour of today, in local time; null when there was no answer.</summary>
+    public async Task<Dictionary<string, double[]>?> EnergyTodayAsync(IReadOnlyCollection<string> statistics)
+    {
+        var found = new Dictionary<string, double[]>(StringComparer.OrdinalIgnoreCase);
+        // Those of five minutes are there at once; what comes from outside, such as a supplier, only has hours.
+        foreach (var period in new[] { "5minute", "hour" })
+        {
+            var missing = statistics.Where(s => !found.ContainsKey(s)).ToArray();
+            if (missing.Length == 0) break;
+            using var answer = await AskAsync(new
+            {
+                type = "recorder/statistics_during_period", start_time = new DateTimeOffset(DateTime.Today).ToUniversalTime().ToString("o", CultureInfo.InvariantCulture),
+                statistic_ids = missing, period, types = new[] { "change" }, units = new { energy = "kWh" }
+            });
+            if (answer == null) return null;
+            if (answer.RootElement.GetProperty("result") is not { ValueKind: JsonValueKind.Object } result) continue;
+            foreach (var statistic in result.EnumerateObject())
+            {
+                if (statistic.Value.ValueKind != JsonValueKind.Array || statistic.Value.GetArrayLength() == 0) continue;
+                var hours = found[statistic.Name] = new double[24];
+                foreach (var row in statistic.Value.EnumerateArray())
+                    if (row.TryGetProperty("start", out var at) && at.ValueKind == JsonValueKind.Number &&
+                        row.TryGetProperty("change", out var change) && change.ValueKind == JsonValueKind.Number)
+                        hours[DateTimeOffset.FromUnixTimeMilliseconds((long)at.GetDouble()).LocalDateTime.Hour] += change.GetDouble();
+            }
+        }
+        return found;
+    }
+
     /// <summary>The answer to a command if Home Assistant accepted it and it has a result.</summary>
     private async Task<JsonDocument?> AskAsync(object command)
     {

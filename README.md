@@ -148,6 +148,7 @@ Dated from the public GitHub history so you can follow what landed when. Newest 
 - With [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) 1.1 dashboards are in the list **Extension** of every wall, and the actions `show_dashboard` and `show_entities` put a dashboard or a few values up for a while.
 - A dashboard with several views shows them in turn. Pick one with 🔍, or set how long each stays (`Seconds Per Page`, 0 = no turning).
 - `GET /api/homeassistant/dashboards` lists them with their views.
+- **Dashboards that make themselves:** `Home` and `Energy` are in the same list. They find rooms, weather, doors, lights, people and the energy dashboard in Home Assistant, so there are no entities to pick. Both also come as a demo with made-up values that runs without Home Assistant.
 - What is shown for a while now covers every canvas. Studio put new ones above it, and above the toasts.
 
 ### 2026-12-18 — Smoke alarm on Phosphor
@@ -438,6 +439,10 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 **Tiles** (assign an extension to a canvas; searchable entity picker, `mdi:` icons):
 
 - **HA Dashboard** — a dashboard made in Home Assistant, with its sections, widths, views and visibility, or a plain list of entities. Cards: tile, entity, entities, glance, gauge, history graph, weather, thermostat, media, clock, markdown and more. The account of the token needs access to the dashboard
+  - `template:home` — clock, weather with a moving sky, the temperature of every room, and one line for lights, open windows and who is at home. It needs rooms (areas) in Home Assistant; a temperature sensor chosen in the settings of a room is the one shown
+  - `template:energy` — where power comes from and what uses it, and the hours of today. It needs the energy dashboard of Home Assistant
+  - `template:home-demo`, `template:energy-demo` — the same with made-up values, without Home Assistant
+  - If one takes the wrong sensor, name the right one in `Use Entities` or the wrong one in `Leave Out Entities`
 - **HA Sensor** — one entity: value + unit + icon, threshold colouring, on/off badge, “last changed” age, state remapping, optional history sparkline
 - **HA Grid** — several entities on one canvas
 - **HA Graph** — history line/area for a numeric entity, seeded from the HA History API

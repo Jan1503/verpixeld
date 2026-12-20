@@ -14,6 +14,7 @@ namespace verpixeld.Services;
 public sealed partial class HaBridgeFeed : BackgroundService
 {
     private static readonly TimeSpan ForecastEvery = TimeSpan.FromMinutes(30);
+    private static readonly TimeSpan EnergyEvery = TimeSpan.FromMinutes(5);
 
     private readonly HomeAssistantService _ha;
     private readonly ILogger<HaBridgeFeed> _log;
@@ -22,6 +23,8 @@ public sealed partial class HaBridgeFeed : BackgroundService
     private readonly Dictionary<(string, string), DateTime> _forecasts = [];
     private readonly ConcurrentDictionary<string, bool> _viewsStale = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _listStale = true;
+    private DateTime _energyAt;
+    private HaEnergyPrefs _energy = HaEnergyPrefs.None;
 
     public HaBridgeFeed(HomeAssistantService ha, ILogger<HaBridgeFeed> log)
     {
@@ -42,12 +45,21 @@ public sealed partial class HaBridgeFeed : BackgroundService
             else _stale[path == "lovelace" ? "" : path] = _viewsStale[path == "lovelace" ? "" : path] = true;
             Wake();
         };
-        _ha.RegistryChanged += () => HomeAssistantBridge.Precisions = _ha.Registry.Entities.Values.Where(e => e.Decimals != null)
-            .ToDictionary(e => e.EntityId, e => e.Decimals!.Value, StringComparer.OrdinalIgnoreCase);
+        _ha.RegistryChanged += () => TakeRegistry(_ha.Registry);
         HomeAssistantBridge.Requested += Wake;
         _ha.Cleared += HomeAssistantBridge.Clear;
         _ha.EntityStored += Store;
         _ha.NotificationReceived += (title, message, id) => HomeAssistantBridge.RaiseNotification(title, message, id);
+    }
+
+    private static void TakeRegistry(HaRegistry registry)
+    {
+        HomeAssistantBridge.Precisions = registry.Entities.Values.Where(e => e.Decimals != null)
+            .ToDictionary(e => e.EntityId, e => e.Decimals!.Value, StringComparer.OrdinalIgnoreCase);
+        HomeAssistantBridge.Rooms = registry.Areas.Values.Select(a => new HaRoom(a.Id, a.Name,
+            a.FloorId != null && registry.Floors.TryGetValue(a.FloorId, out var floor) ? floor.Level : null, a.TemperatureEntity, a.HumidityEntity)).ToArray();
+        HomeAssistantBridge.Places = registry.Entities.Values.Where(e => !e.Hidden)
+            .ToDictionary(e => e.EntityId, e => new HaPlace(e.AreaId, e.DeviceId, e.Auxiliary), StringComparer.OrdinalIgnoreCase);
     }
 
     private void Wake()
@@ -80,6 +92,7 @@ public sealed partial class HaBridgeFeed : BackgroundService
                 {
                     await LoadDashboardsAsync();
                     await LoadForecastsAsync();
+                    await LoadEnergyAsync();
                     await LoadHistoryAsync(ct);
                     await LoadViewsAsync();
                 }
@@ -164,6 +177,21 @@ public sealed partial class HaBridgeFeed : BackgroundService
             if (await _ha.ForecastAsync(wanted.Entity, wanted.Type) is { } items)
                 HomeAssistantBridge.SetForecast(wanted.Entity, wanted.Type, items.Select(f => new HaForecast(f.Utc, f.Condition, f.Temperature, f.Low)).ToArray());
         }
+    }
+
+    /// <summary>The energy dashboard and the kWh of today, while something on the wall shows them.</summary>
+    private async Task LoadEnergyAsync()
+    {
+        if (!HomeAssistantBridge.EnergyWanted || HomeAssistantBridge.Energy != null && DateTime.UtcNow - _energyAt < EnergyEvery) return;
+        if (await _ha.EnergyPrefsAsync() is not { } prefs) return;
+        _energyAt = DateTime.UtcNow;
+        static HaEnergyPart[] Parts(IEnumerable<HaEnergyEntry> entries) => entries
+            .Select(e => new HaEnergyPart(e.EnergyFrom, e.EnergyTo, e.Rate, e.Inverted, e.RateFrom, e.RateTo, e.Charge, e.Name)).ToArray();
+        // Only what changed, so nobody works it all out again for nothing.
+        if (HomeAssistantBridge.Energy == null || !prefs.Same(_energy))
+            HomeAssistantBridge.Energy = new HaEnergy(Parts(prefs.Grid), Parts(prefs.Solar), Parts(prefs.Battery), Parts(prefs.Devices));
+        _energy = prefs;
+        if (prefs.Statistics.Count > 0 && await _ha.EnergyTodayAsync(prefs.Statistics) is { } hours) HomeAssistantBridge.EnergyHours = hours;
     }
 
     /// <summary>Gives graphs real depth at once and after a restart; live samples are appended in between.</summary>

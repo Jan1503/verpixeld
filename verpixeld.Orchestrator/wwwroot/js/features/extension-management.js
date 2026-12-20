@@ -896,11 +896,13 @@ async function haPickFromDashboards(fieldId, title, choices) {
   const list = document.getElementById('ha-pick-list');
   try {
     const items = (await window.api.get('/api/homeassistant/dashboards'))?.data || [];
+    // Those with made-up values are there without Home Assistant.
+    const own = items.some(d => !d.path.endsWith('-demo'));
     list.innerHTML = items.length
       ? choices(items).map(c => `<button type="button" class="ha-pick-item"${dataAttrs({ action: 'choose', value: c.value })}>
           <span class="ha-pick-name">${escapeHtml(c.name)}</span>
           <span class="ha-pick-meta">${escapeHtml(c.meta)}</span>
-        </button>`).join('')
+        </button>`).join('') + (own ? '' : '<p class="text-muted">Home Assistant is not connected, so there are only examples. Enable it in Settings for your own home.</p>')
       : '<p class="text-muted">Home Assistant is not connected. Enable it in Settings, then come back.</p>';
   } catch (e) {
     list.innerHTML = '<p class="text-muted">Failed to load the dashboards.</p>';

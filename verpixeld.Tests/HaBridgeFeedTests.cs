@@ -65,6 +65,70 @@ public class HaBridgeFeedTests
     }
 
     [Fact]
+    public async Task Rooms_and_energy_come_from_home_assistant()
+    {
+        await using var fake = await FakeHomeAssistant.StartAsync();
+        fake.Floors.Add(new JsonObject { ["floor_id"] = "up", ["name"] = "Up", ["level"] = 1 });
+        fake.Areas.Add(new JsonObject { ["area_id"] = "bath", ["name"] = "Bath", ["floor_id"] = "up", ["temperature_entity_id"] = "sensor.warm" });
+        fake.Entities.Add(new JsonObject { ["entity_id"] = "sensor.warm", ["area_id"] = "bath", ["entity_category"] = "diagnostic" });
+        fake.Entities.Add(new JsonObject { ["entity_id"] = "sensor.hidden", ["area_id"] = "bath", ["hidden_by"] = "user" });
+        fake.Energy = new JsonObject
+        {
+            ["energy_sources"] = new JsonArray(
+                new JsonObject { ["type"] = "grid", ["stat_energy_from"] = "sensor.in", ["stat_energy_to"] = null, ["stat_rate"] = "sensor.net" },
+                new JsonObject { ["type"] = "gas", ["stat_energy_from"] = "sensor.gas" }),
+            ["device_consumption"] = new JsonArray(new JsonObject { ["stat_consumption"] = "supplier:pump", ["name"] = "Pump" },
+                new JsonObject { ["stat_consumption"] = "sensor.part", ["included_in_stat"] = "supplier:pump" })
+        };
+        static JsonArray Rows(params (int Minutes, double Change)[] rows) => new(rows.Select(r => (JsonNode)new JsonObject
+            { ["start"] = new DateTimeOffset(DateTime.Today.AddMinutes(r.Minutes)).ToUnixTimeMilliseconds(), ["change"] = r.Change }).ToArray());
+        fake.Statistics["5minute"] = new JsonObject { ["sensor.in"] = Rows((0, 0.1), (55, 0.2), (60, 0.5)) };
+        fake.Statistics["hour"] = new JsonObject { ["supplier:pump"] = Rows((0, 2)) };
+
+        HomeAssistantBridge.Clear();
+        var ha = new HomeAssistantService(new HomeAssistantOptions { Enabled = true, BaseUrl = fake.Url, Token = FakeHomeAssistant.Token },
+            [], NullLogger<HomeAssistantService>.Instance);
+        using var feed = new HaBridgeFeed(ha, NullLogger<HaBridgeFeed>.Instance);
+        await feed.StartAsync(default);
+        ha.Start();
+        try
+        {
+            await Until(() => HomeAssistantBridge.Rooms.Count == 1 && HomeAssistantBridge.Places.Count == 1);
+            Assert.Equal(new HaRoom("bath", "Bath", 1, "sensor.warm"), HomeAssistantBridge.Rooms[0]);
+            Assert.Equal(new HaPlace("bath", null, true), HomeAssistantBridge.Places["sensor.warm"]);
+            Assert.Null(HomeAssistantBridge.Energy);
+
+            HomeAssistantBridge.WantEnergy();
+            await Until(() => HomeAssistantBridge.EnergyHours.Count == 2);
+            Assert.Equal(new HaEnergyPart("sensor.in", Rate: "sensor.net"), Assert.Single(HomeAssistantBridge.Energy!.Grid));
+            Assert.Equal("Pump", Assert.Single(HomeAssistantBridge.Energy.Devices).Name);
+            Assert.Equal((0.3, 0.5), (Math.Round(HomeAssistantBridge.EnergyHours["sensor.in"][0], 3), HomeAssistantBridge.EnergyHours["sensor.in"][1]));
+            Assert.Equal(2, HomeAssistantBridge.EnergyHours["supplier:pump"][0]);
+        }
+        finally
+        {
+            ha.Stop();
+            await feed.StopAsync(default);
+            HomeAssistantBridge.Clear();
+            HomeAssistantBridge.Language = "en";
+        }
+    }
+
+    [Fact]
+    public void Energy_settings_of_older_versions_are_understood()
+    {
+        using var old = System.Text.Json.JsonDocument.Parse("""
+            {"energy_sources":[{"type":"grid","flow_from":[{"stat_energy_from":"day"},{"stat_energy_from":"night"}],"flow_to":[{"stat_energy_to":"out"}],"power":[{"stat_rate":"net"}]},
+              {"type":"battery","stat_energy_from":"b1","stat_energy_to":"b2","power_config":{"stat_rate_inverted":"rate"},"stat_soc":"soc"}],"device_consumption":[]}
+            """);
+        var prefs = HaEnergyPrefs.Parse(old.RootElement);
+        Assert.Equal([new("day", "out", "net", false, null, null, null, null), new("night", null, null, false, null, null, null, null)], prefs.Grid);
+        Assert.Equal([new("b1", "b2", "rate", true, null, null, "soc", null)], prefs.Battery);
+        Assert.Equal(["day", "out", "night", "b1", "b2"], prefs.Statistics);
+        Assert.Empty(HaEnergyPrefs.Parse(default).Grid);
+    }
+
+    [Fact]
     public void Views_that_show_nothing_are_not_offered()
     {
         var views = HaBridgeFeed.ViewsOf("""
