@@ -381,7 +381,8 @@ public sealed class HomeAssistantService
     }
 
     /// <summary>The cards of a dashboard as JSON, or why there are none.</summary>
-    public async Task<(string? Json, string? Error)> DashboardAsync(string path)
+    /// <param name="quiet">Nobody waits for this one, so that it has no cards is not worth a line in the log.</param>
+    public async Task<(string? Json, string? Error)> DashboardAsync(string path, bool quiet = false)
     {
         var answer = await RequestAsync(new { type = "lovelace/config", url_path = path.Length == 0 ? null : path, force = false }, TimeSpan.FromSeconds(15));
         if (answer == null) return (null, "Home Assistant does not answer");
@@ -392,7 +393,7 @@ public sealed class HomeAssistantService
                 : (null, "This dashboard is empty");
         var error = doc.RootElement.TryGetProperty("error", out var e) ? e : default;
         var code = error.ValueKind == JsonValueKind.Object ? ReadAttr(error, "code") : null;
-        _log.LogWarning("Dashboard {Path}: {Error}", path.Length == 0 ? "(default)" : path, error.ToString());
+        if (!quiet) _log.LogWarning("Dashboard {Path}: {Error}", path.Length == 0 ? "(default)" : path, error.ToString());
         return (null, code == "config_not_found"
             ? path.Length == 0 ? "The default dashboard has no cards of its own; make a dashboard for the wall" : $"No dashboard \"{path}\", or no cards on it"
             : (error.ValueKind == JsonValueKind.Object ? ReadAttr(error, "message") : null) ?? "Home Assistant refused the dashboard");

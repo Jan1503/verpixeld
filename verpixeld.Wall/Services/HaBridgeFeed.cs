@@ -1,5 +1,7 @@
 using System.Collections.Concurrent;
 using System.Globalization;
+using System.Text.Json;
+using System.Text.RegularExpressions;
 using CanvasManagement.Interfaces;
 
 namespace verpixeld.Services;
@@ -9,7 +11,7 @@ namespace verpixeld.Services;
 ///     extensions on the wall read it, and fetches what they ask for: the history of graphs, dashboards, forecasts.
 /// </summary>
 [LogTag("HA")]
-public sealed class HaBridgeFeed : BackgroundService
+public sealed partial class HaBridgeFeed : BackgroundService
 {
     private static readonly TimeSpan ForecastEvery = TimeSpan.FromMinutes(30);
 
@@ -18,6 +20,7 @@ public sealed class HaBridgeFeed : BackgroundService
     private readonly SemaphoreSlim _wake = new(0, 1);
     private readonly ConcurrentDictionary<string, bool> _stale = new(StringComparer.OrdinalIgnoreCase);
     private readonly Dictionary<(string, string), DateTime> _forecasts = [];
+    private readonly ConcurrentDictionary<string, bool> _viewsStale = new(StringComparer.OrdinalIgnoreCase);
     private volatile bool _listStale = true;
 
     public HaBridgeFeed(HomeAssistantService ha, ILogger<HaBridgeFeed> log)
@@ -36,7 +39,7 @@ public sealed class HaBridgeFeed : BackgroundService
         _ha.DashboardChanged += path =>
         {
             if (path == null) _listStale = true;
-            else _stale[path == "lovelace" ? "" : path] = true;
+            else _stale[path == "lovelace" ? "" : path] = _viewsStale[path == "lovelace" ? "" : path] = true;
             Wake();
         };
         _ha.RegistryChanged += () => HomeAssistantBridge.Precisions = _ha.Registry.Entities.Values.Where(e => e.Decimals != null)
@@ -78,6 +81,7 @@ public sealed class HaBridgeFeed : BackgroundService
                     await LoadDashboardsAsync();
                     await LoadForecastsAsync();
                     await LoadHistoryAsync(ct);
+                    await LoadViewsAsync();
                 }
                 catch (Exception ex) when (ex is not OperationCanceledException)
                 {
@@ -95,6 +99,7 @@ public sealed class HaBridgeFeed : BackgroundService
             _listStale = false;
             HomeAssistantBridge.Language = await _ha.LanguageAsync() ?? HomeAssistantBridge.Language;
             HomeAssistantBridge.Dashboards = (await _ha.DashboardsAsync()).Select(d => new HaDashboardInfo(d.Path, d.Title)).ToArray();
+            foreach (var d in HomeAssistantBridge.Dashboards) _viewsStale[d.Path] = true;
         }
         foreach (var path in HomeAssistantBridge.WantedDashboards())
         {
@@ -107,6 +112,45 @@ public sealed class HaBridgeFeed : BackgroundService
             _log.LogInformation("Dashboard {Path}: {Result}", path.Length == 0 ? "(default)" : path, error ?? $"{json!.Length} characters");
         }
     }
+
+    /// <summary>The views of all dashboards, for lists to pick from. Last, as nothing on the wall waits for them.</summary>
+    private async Task LoadViewsAsync()
+    {
+        if (_viewsStale.IsEmpty) return;
+        var known = HomeAssistantBridge.Dashboards.Select(d => d.Path).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var views = HomeAssistantBridge.DashboardViews.Where(v => known.Contains(v.Key)).ToDictionary(StringComparer.OrdinalIgnoreCase);
+        foreach (var path in _viewsStale.Keys)
+        {
+            _viewsStale.TryRemove(path, out _);
+            if (!known.Contains(path)) continue;
+            var (json, _) = await _ha.DashboardAsync(path, quiet: true);
+            if (!_ha.Connected) return;
+            views[path] = json == null ? [] : ViewsOf(json);
+        }
+        HomeAssistantBridge.DashboardViews = views;
+    }
+
+    /// <summary>Views that show something: not those that only open from another, nor those of nothing but a camera or a web page.</summary>
+    internal static IReadOnlyList<HaViewInfo> ViewsOf(string json)
+    {
+        using var doc = JsonDocument.Parse(json);
+        static JsonElement[] Items(JsonElement of, string key) =>
+            of.ValueKind == JsonValueKind.Object && of.TryGetProperty(key, out var list) && list.ValueKind == JsonValueKind.Array ? list.EnumerateArray().ToArray() : [];
+        static string? Text(JsonElement of, string key) =>
+            of.TryGetProperty(key, out var t) && t.ValueKind == JsonValueKind.String && t.GetString() is { Length: > 0 } text ? text : null;
+
+        // Counted as the extension does.
+        return Items(doc.RootElement, "views")
+            .Where(v => v.ValueKind == JsonValueKind.Object && !(v.TryGetProperty("subview", out var sub) && sub.ValueKind == JsonValueKind.True) &&
+                        (Items(v, "cards").Length > 0 || Items(v, "sections").Any(s => Items(s, "cards").Length > 0)))
+            .Select((v, i) => (Json: v, Number: (i + 1).ToString(CultureInfo.InvariantCulture)))
+            .Where(v => Drawable().IsMatch(v.Json.GetRawText()))
+            .Select(v => new HaViewInfo(Text(v.Json, "title") ?? Text(v.Json, "path") ?? v.Number, Text(v.Json, "path") ?? Text(v.Json, "title") ?? v.Number))
+            .ToArray();
+    }
+
+    [GeneratedRegex(@"""entit(y|ies)""\s*:|""type""\s*:\s*""(clock|markdown)""")]
+    private static partial Regex Drawable();
 
     private async Task LoadForecastsAsync()
     {

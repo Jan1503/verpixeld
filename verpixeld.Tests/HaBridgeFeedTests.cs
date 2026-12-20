@@ -45,6 +45,7 @@ public class HaBridgeFeedTests
             await fake.SendEventAsync(new JsonObject { ["event_type"] = "lovelace_updated",
                 ["data"] = new JsonObject { ["url_path"] = "wall-board", ["mode"] = "storage" } });
             await Until(() => HomeAssistantBridge.Dashboard("wall-board")?.Json?.Contains("Two") == true);
+            await Until(() => HomeAssistantBridge.DashboardViews.GetValueOrDefault("wall-board", []).SequenceEqual([new HaViewInfo("Two", "Two")]));
 
             await Until(() => HomeAssistantBridge.Forecast("weather.home", "daily").Count == 1);
             Assert.Equal(("snowy", -4.5), (HomeAssistantBridge.Forecast("weather.home", "daily")[0].Condition, HomeAssistantBridge.Forecast("weather.home", "daily")[0].Low));
@@ -63,7 +64,24 @@ public class HaBridgeFeedTests
         }
     }
 
-    private static JsonObject Board(string title) => new() { ["views"] = new JsonArray(new JsonObject { ["title"] = title }) };
+    [Fact]
+    public void Views_that_show_nothing_are_not_offered()
+    {
+        var views = HaBridgeFeed.ViewsOf("""
+            {"views":[{"title":"Cam","path":"cam","cards":[{"type":"custom:frigate-card","cameras":[{"camera_entity":"camera.x"}]}]},
+             {"title":"Sub","subview":true,"cards":[{"type":"tile","entity":"sensor.a"}]}, {"title":"Empty"},
+             {"title":"House","path":"house","cards":[{"type":"tile","entity":"sensor.a"}]},
+             {"sections":[{"cards":[{"type":"clock"}]}]}]}
+            """);
+        Assert.Equal([new HaViewInfo("House", "house"), new HaViewInfo("3", "3")], views);
+        Assert.Empty(HaBridgeFeed.ViewsOf("{}"));
+    }
+
+    private static JsonObject Board(string title) => new()
+    {
+        ["views"] = new JsonArray(new JsonObject { ["title"] = title,
+            ["cards"] = new JsonArray(new JsonObject { ["type"] = "tile", ["entity"] = "sensor.power" }) })
+    };
 
     private static async Task Until(Func<bool> done)
     {

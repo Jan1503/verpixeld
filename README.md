@@ -146,7 +146,8 @@ Dated from the public GitHub history so you can follow what landed when. Newest 
 
 - **HA Dashboard** shows a dashboard of Home Assistant on the wall. Make it there with the usual editor, then give a canvas the extension and pick the dashboard with 🔍. What is saved in Home Assistant is on the wall at once. The cards are drawn anew for LEDs, see [CanvasManagement](https://github.com/Jan1503/canvasmanagement).
 - With [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) 1.1 dashboards are in the list **Extension** of every wall, and the actions `show_dashboard` and `show_entities` put a dashboard or a few values up for a while.
-- `GET /api/homeassistant/dashboards` lists them.
+- A dashboard with several views shows them in turn. Pick one with 🔍, or set how long each stays (`Seconds Per Page`, 0 = no turning).
+- `GET /api/homeassistant/dashboards` lists them with their views.
 - What is shown for a while now covers every canvas. Studio put new ones above it, and above the toasts.
 
 ### 2026-12-18 — Smoke alarm on Phosphor

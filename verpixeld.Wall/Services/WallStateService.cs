@@ -120,7 +120,11 @@ public sealed class WallStateService(
     {
         var mark = new HashCode();
         mark.Add(layouts.Changed);
-        foreach (var d in HomeAssistantBridge.Dashboards) mark.Add(d);
+        foreach (var d in HomeAssistantBridge.Dashboards)
+        {
+            mark.Add(d);
+            foreach (var v in HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path, [])) mark.Add(v);
+        }
         foreach (var f in favorites.Favorites) { mark.Add(f.Id); mark.Add(f.Name); }
         foreach (var s in radio.Stations) { mark.Add(s.Id); mark.Add(s.Name); }
         foreach (var s in songs.SavedSongs) { mark.Add(s.Title); mark.Add(s.Source); }

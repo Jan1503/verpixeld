@@ -249,6 +249,10 @@ function renderLeafInput(field, value, fieldId, marker, isReadOnly) {
   if (!isReadOnly && field.name === 'Dashboard') {
     return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Pick dashboard"${dataAttrs({ action: 'dashboard-pick', field: fieldId })}>🔍</button></span>`;
   }
+  // "View" is a plain text only next to a dashboard.
+  if (!isReadOnly && field.name === 'View') {
+    return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Pick view"${dataAttrs({ action: 'view-pick', field: fieldId })}>🔍</button></span>`;
+  }
   if (!isReadOnly && isPlaceField(field)) {
     return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Search place"${dataAttrs({ action: 'geo-pick', field: fieldId })}>🔍</button></span>`;
   }
@@ -670,6 +674,7 @@ function wireExtensionEditModal(modal, canvasName, methods) {
       'ext-remove': el => extRemoveItem(canvasName, el.dataset.param, Number(el.dataset.index)),
       'ha-pick': el => haPickEntity(el.dataset.field, el.dataset.domain, el.dataset.multi === 'true'),
       'dashboard-pick': el => haPickDashboard(el.dataset.field),
+      'view-pick': el => haPickView(el.dataset.field),
       'geo-pick': el => geoPickPlace(el.dataset.field),
       invoke: el => {
         const method = methods.find(m => m.name === el.dataset.method);
@@ -857,7 +862,18 @@ function haPickClose() {
 }
 
 /** Lists the dashboards of Home Assistant for the extension "HA Dashboard". */
-export async function haPickDashboard(fieldId) {
+export const haPickDashboard = fieldId => haPickFromDashboards(fieldId, 'Pick a dashboard', items =>
+  items.map(d => ({ value: d.path, name: d.title, meta: d.path || 'default dashboard' })));
+
+/** Lists the views of the dashboard that is chosen in the field next to it. */
+export const haPickView = fieldId => haPickFromDashboards(fieldId, 'Pick a view', items => {
+  const chosen = (document.getElementById(fieldId.replace(/View$/, 'Dashboard'))?.value || '').trim();
+  const views = items.find(d => d.path === chosen)?.views || [];
+  return [{ value: '', name: 'All in turn', meta: 'Seconds Per Page says how long each one stays' },
+    ...views.map(v => ({ value: v.view, name: v.title, meta: v.view }))];
+});
+
+async function haPickFromDashboards(fieldId, title, choices) {
   if (!document.getElementById(fieldId)) return;
   ensureHaPickStyles();
   document.getElementById('ha-pick-modal')?.remove();
@@ -865,7 +881,7 @@ export async function haPickDashboard(fieldId) {
     <div class="modal-overlay" id="ha-pick-modal">
       <div class="modal-content" style="max-width:520px;">
         <div class="modal-header">
-          <h2>Pick a dashboard</h2>
+          <h2>${escapeHtml(title)}</h2>
           <button class="modal-close" data-action="close">${typeof ICONS !== 'undefined' ? ICONS.CLOSE : '✕'}</button>
         </div>
         <div class="modal-body">
@@ -875,15 +891,15 @@ export async function haPickDashboard(fieldId) {
     </div>`);
   onAction(document.getElementById('ha-pick-modal'), {
     close: () => haPickClose(),
-    choose: d => haPickChoose(fieldId, d.path, false)
+    choose: d => haPickChoose(fieldId, d.value, false)
   });
   const list = document.getElementById('ha-pick-list');
   try {
     const items = (await window.api.get('/api/homeassistant/dashboards'))?.data || [];
     list.innerHTML = items.length
-      ? items.map(d => `<button type="button" class="ha-pick-item"${dataAttrs({ action: 'choose', path: d.path })}>
-          <span class="ha-pick-name">${escapeHtml(d.title)}</span>
-          <span class="ha-pick-meta">${escapeHtml(d.path || 'default dashboard')}</span>
+      ? choices(items).map(c => `<button type="button" class="ha-pick-item"${dataAttrs({ action: 'choose', value: c.value })}>
+          <span class="ha-pick-name">${escapeHtml(c.name)}</span>
+          <span class="ha-pick-meta">${escapeHtml(c.meta)}</span>
         </button>`).join('')
       : '<p class="text-muted">Home Assistant is not connected. Enable it in Settings, then come back.</p>';
   } catch (e) {

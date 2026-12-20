@@ -29,7 +29,11 @@ public static class HomeAssistantEndpoints
 
         // The dashboards that can be on the wall (extension "HA Dashboard"); the default one has an empty path.
         app.MapGet("/api/homeassistant/dashboards", () =>
-            ApiResponse.Ok(HomeAssistantBridge.Dashboards.Select(d => new { path = d.Path, title = d.Title })));
+            ApiResponse.Ok(HomeAssistantBridge.Dashboards.Select(d => new
+            {
+                path = d.Path, title = d.Title,
+                views = HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path, []).Select(v => new { title = v.Title, view = v.View })
+            })));
 
         // List known entities. ?q= searches name/id; ?domain=sensor limits to that HA domain.
         app.MapGet("/api/homeassistant/entities", (string? q, string? domain) =>
