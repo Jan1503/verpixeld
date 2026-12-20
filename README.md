@@ -444,6 +444,7 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
   - `template:security` — a shield for "all secure", "open" or "alarm", with locks, doors and windows, smoke and water detectors, motion, who is at home and what happened last. A contact that does not report is shown as such, not as closed. It only shows what Home Assistant knows and is no alarm system
   - `template:room` — one room: temperature now and over the last 24 hours, humidity, lights, windows, heating, CO₂, music, motion. Pick the room under `View`; without one all rooms take turns
   - `template:home-demo`, `template:energy-demo`, `template:security-demo`, `template:room-demo` — the same with made-up values, without Home Assistant
+  - To arrange them yourself, put `custom:verpixeld-home`, `-room`, `-security` and `-energy` cards, or parts of them such as the sky or the shield, on a dashboard of your own: see [docs/HA_CARDS.md](docs/HA_CARDS.md)
   - If one takes the wrong sensor, name the right one in `Use Entities` or the wrong one in `Leave Out Entities`
 - **HA Sensor** — one entity: value + unit + icon, threshold colouring, on/off badge, “last changed” age, state remapping, optional history sparkline
 - **HA Grid** — several entities on one canvas
