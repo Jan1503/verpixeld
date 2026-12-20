@@ -34,6 +34,15 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
     /// <summary>The answer to the history request, as [[...]].</summary>
     public string History { get; set; } = "[]";
 
+    /// <summary>The cards by the path of the dashboard; the default one has an empty path.</summary>
+    public ConcurrentDictionary<string, JsonObject> Dashboards { get; } = new();
+
+    /// <summary>The answer to the forecast of every weather entity.</summary>
+    public JsonArray Forecast { get; } = [];
+
+    /// <summary>The answer to the list of registry entries.</summary>
+    public JsonArray Entities { get; } = [];
+
     public string Url { get; private set; } = "";
 
     private FakeHomeAssistant()
@@ -130,12 +139,29 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
         if (type == "mqtt/subscribe") Subscribed.Enqueue((string)command["topic"]!);
         if (type == "call_service" && (string?)command["domain"] == "mqtt")
             Published.Enqueue(((string)command["service_data"]!["topic"]!, (string)command["service_data"]!["payload"]!));
+        if (type == "lovelace/config" && !Dashboards.ContainsKey((string?)command["url_path"] ?? ""))
+        {
+            await SendAsync(new JsonObject { ["id"] = id, ["type"] = "result", ["success"] = false,
+                ["error"] = new JsonObject { ["code"] = "config_not_found", ["message"] = "No config found." } });
+            return;
+        }
         await SendAsync(new JsonObject
         {
             ["id"] = id,
             ["type"] = "result",
             ["success"] = true,
-            ["result"] = type == "get_states" ? States.DeepClone() : type.EndsWith("/list", StringComparison.Ordinal) ? new JsonArray() : null
+            ["result"] = type switch
+            {
+                "get_states" => States.DeepClone(),
+                "get_config" => new JsonObject { ["language"] = "de" },
+                "lovelace/config" => Dashboards[(string?)command["url_path"] ?? ""].DeepClone(),
+                "lovelace/dashboards/list" => new JsonArray(Dashboards.Keys.Where(k => k.Length > 0)
+                    .Select(k => (JsonNode)new JsonObject { ["url_path"] = k, ["title"] = "The " + k }).ToArray()),
+                "config/entity_registry/list" => Entities.DeepClone(),
+                "call_service" when (string?)command["service"] == "get_forecasts" => new JsonObject { ["response"] =
+                    new JsonObject { [(string)command["target"]!["entity_id"]!] = new JsonObject { ["forecast"] = Forecast.DeepClone() } } },
+                _ => type.EndsWith("/list", StringComparison.Ordinal) ? new JsonArray() : null
+            }
         });
     }
 

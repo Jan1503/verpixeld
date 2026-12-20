@@ -5,7 +5,7 @@
 import { API_BASE, ICONS, wallKey } from '../constants.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
-import { editExtensionParameters, geoPickPlace, haPickEntity, leafKind, readFieldValue, renderField, setupPageLink } from './extension-management.js';
+import { editExtensionParameters, geoPickPlace, haPickDashboard, haPickEntity, leafKind, readFieldValue, renderField, setupPageLink } from './extension-management.js';
 import { assignExtensionToCanvas } from './layout-management.js';
 import { openPlaylistDialog } from './playlist.js';
 import { deleteSavedLayout, loadSavedLayout, setAsDefaultLayout } from './saved-layouts.js';
@@ -385,6 +385,7 @@ function wireStudio(panel) {
       'le-full-editor': (el, ev) => { ev.preventDefault(); editExtensionParameters(el.dataset.name); },
       // entity / place pickers rendered by renderField in the quick params
       'ha-pick': el => haPickEntity(el.dataset.field, el.dataset.domain, el.dataset.multi === 'true'),
+      'dashboard-pick': el => haPickDashboard(el.dataset.field),
       'geo-pick': el => geoPickPlace(el.dataset.field)
     },
     change: {

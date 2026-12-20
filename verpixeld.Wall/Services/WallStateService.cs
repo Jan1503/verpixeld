@@ -1,4 +1,5 @@
 using CanvasManagement;
+using CanvasManagement.Interfaces;
 using verpixeld.Hardware;
 using verpixeld.Interfaces;
 using verpixeld.Layout;
@@ -9,7 +10,7 @@ namespace verpixeld.Services;
 
 /// <summary>Everything a remote control needs to know about a wall, in one piece.</summary>
 /// <param name="Layout">The saved layout on display; null when what is on display was never saved.</param>
-/// <param name="Lists">Changes when a layout, a favorite, a station or a remembered song does; then read them again.</param>
+/// <param name="Lists">Changes when a layout, a dashboard, a favorite, a station or a remembered song does; then read them again.</param>
 public sealed record WallState(
     WallState.LightState Light, string? Layout, IReadOnlyList<WallState.Content> Contents, Show? Show, WallState.MediaState Media,
     DateTime? SleepUntil, WallState.AlarmState Alarm, WallState.SpectrumState Spectrum, string Lists)
@@ -119,6 +120,7 @@ public sealed class WallStateService(
     {
         var mark = new HashCode();
         mark.Add(layouts.Changed);
+        foreach (var d in HomeAssistantBridge.Dashboards) mark.Add(d);
         foreach (var f in favorites.Favorites) { mark.Add(f.Id); mark.Add(f.Name); }
         foreach (var s in radio.Stations) { mark.Add(s.Id); mark.Add(s.Name); }
         foreach (var s in songs.SavedSongs) { mark.Add(s.Title); mark.Add(s.Source); }

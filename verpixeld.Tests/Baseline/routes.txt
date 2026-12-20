@@ -61,6 +61,7 @@ GET /api/filters/by-name/{name}
 GET /api/filters/debug
 GET /api/geo/search
 GET /api/history
+GET /api/homeassistant/dashboards
 GET /api/homeassistant/device
 GET /api/homeassistant/entities
 GET /api/homeassistant/status

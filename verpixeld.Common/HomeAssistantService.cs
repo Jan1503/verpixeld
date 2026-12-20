@@ -21,7 +21,8 @@ public sealed class HomeAssistantService
     private const int IdSubEvents = 2;
     private const int IdSubPersistent = 3;
     private const int IdSubRegistry = 4;   // and the next three
-    private const int IdSubMqtt = 8;       // and one more for each further topic
+    private const int IdSubDashboards = 8; // and the next one
+    private const int IdSubMqtt = 10;      // and one more for each further topic
 
     private readonly object _optionsLock = new();
     private readonly SemaphoreSlim _sendLock = new(1, 1);
@@ -58,6 +59,9 @@ public sealed class HomeAssistantService
 
     /// <summary>Fired once per connection after the MQTT subscribe result (or a short timeout).</summary>
     public event Action? DeviceChannelReady;
+
+    /// <summary>The cards of a dashboard were saved: its path, empty for the default one; null when the list of dashboards changed.</summary>
+    public event Action<string?>? DashboardChanged;
 
     /// <summary>MQTT messages from <c>mqtt/subscribe</c> (topic, payload).</summary>
     public event Action<string, string>? MqttMessage;
@@ -231,6 +235,9 @@ public sealed class HomeAssistantService
                 foreach (var (i, ev) in new[] { "area_registry_updated", "floor_registry_updated", "device_registry_updated",
                              "entity_registry_updated" }.Select((e, i) => (i, e)))
                     await SendAsync(ws, new { id = IdSubRegistry + i, type = "subscribe_events", event_type = ev }, ct);
+                // Cards were saved, or a dashboard came or went.
+                await SendAsync(ws, new { id = IdSubDashboards, type = "subscribe_events", event_type = "lovelace_updated" }, ct);
+                await SendAsync(ws, new { id = IdSubDashboards + 1, type = "subscribe_events", event_type = "panels_updated" }, ct);
                 for (var i = 0; i < _mqttTopics.Count; i++)
                     await SendAsync(ws, new { id = IdSubMqtt + i, type = "mqtt/subscribe", topic = _mqttTopics[i] }, ct);
                 if (_mqttTopics.Count > 0) _ = WatchMqttSubscribeAsync(ct);
@@ -351,6 +358,77 @@ public sealed class HomeAssistantService
             _pending.TryRemove(id, out _);
         }
     }
+
+    // ---- dashboards -----------------------------------------------------------------------------
+
+    /// <summary>Language of Home Assistant, such as "de"; null when it did not answer.</summary>
+    public async Task<string?> LanguageAsync()
+    {
+        using var answer = await AskAsync(new { type = "get_config" });
+        return answer == null ? null : ReadAttr(answer.RootElement.GetProperty("result"), "language");
+    }
+
+    /// <summary>The dashboards with their paths and titles; the default one has an empty path.</summary>
+    public async Task<IReadOnlyList<(string Path, string Title)>> DashboardsAsync()
+    {
+        var found = new List<(string, string)> { ("", "Overview") };
+        using var answer = await AskAsync(new { type = "lovelace/dashboards/list" });
+        if (answer?.RootElement.GetProperty("result") is { ValueKind: JsonValueKind.Array } list)
+            foreach (var d in list.EnumerateArray())
+                if (ReadAttr(d, "url_path") is { Length: > 0 } path && path != "lovelace")
+                    found.Add((path, ReadAttr(d, "title") is { Length: > 0 } title ? title : path));
+        return found;
+    }
+
+    /// <summary>The cards of a dashboard as JSON, or why there are none.</summary>
+    public async Task<(string? Json, string? Error)> DashboardAsync(string path)
+    {
+        var answer = await RequestAsync(new { type = "lovelace/config", url_path = path.Length == 0 ? null : path, force = false }, TimeSpan.FromSeconds(15));
+        if (answer == null) return (null, "Home Assistant does not answer");
+        using var doc = JsonDocument.Parse(answer);
+        if (Succeeded(doc.RootElement))
+            return doc.RootElement.TryGetProperty("result", out var cards) && cards.ValueKind == JsonValueKind.Object
+                ? cards.TryGetProperty("strategy", out _) ? (null, "Home Assistant makes this dashboard by itself; take control of it first") : (cards.GetRawText(), null)
+                : (null, "This dashboard is empty");
+        var error = doc.RootElement.TryGetProperty("error", out var e) ? e : default;
+        var code = error.ValueKind == JsonValueKind.Object ? ReadAttr(error, "code") : null;
+        _log.LogWarning("Dashboard {Path}: {Error}", path.Length == 0 ? "(default)" : path, error.ToString());
+        return (null, code == "config_not_found"
+            ? path.Length == 0 ? "The default dashboard has no cards of its own; make a dashboard for the wall" : $"No dashboard \"{path}\", or no cards on it"
+            : (error.ValueKind == JsonValueKind.Object ? ReadAttr(error, "message") : null) ?? "Home Assistant refused the dashboard");
+    }
+
+    /// <summary>The weather to come, as Home Assistant gives it; null when it has none.</summary>
+    public async Task<IReadOnlyList<(DateTime Utc, string Condition, double? Temperature, double? Low)>?> ForecastAsync(string entityId, string kind)
+    {
+        using var answer = await AskAsync(new
+        {
+            type = "call_service", domain = "weather", service = "get_forecasts", service_data = new { type = kind },
+            target = new { entity_id = entityId }, return_response = true
+        });
+        if (answer == null || !answer.RootElement.GetProperty("result").TryGetProperty("response", out var response) ||
+            response.ValueKind != JsonValueKind.Object || !response.TryGetProperty(entityId, out var of) ||
+            !of.TryGetProperty("forecast", out var list) || list.ValueKind != JsonValueKind.Array) return null;
+        static double? Number(JsonElement o, string key) => o.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number ? v.GetDouble() : null;
+        return list.EnumerateArray()
+            .Where(f => DateTimeOffset.TryParse(ReadAttr(f, "datetime"), CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal, out _))
+            .Select(f => (DateTimeOffset.Parse(ReadAttr(f, "datetime")!, CultureInfo.InvariantCulture, DateTimeStyles.AssumeUniversal).UtcDateTime,
+                ReadAttr(f, "condition") ?? "", Number(f, "temperature"), Number(f, "templow"))).ToArray();
+    }
+
+    /// <summary>The answer to a command if Home Assistant accepted it and it has a result.</summary>
+    private async Task<JsonDocument?> AskAsync(object command)
+    {
+        var answer = await RequestAsync(command, TimeSpan.FromSeconds(15));
+        if (answer == null) return null;
+        var doc = JsonDocument.Parse(answer);
+        if (Succeeded(doc.RootElement) && doc.RootElement.TryGetProperty("result", out var result) &&
+            result.ValueKind is JsonValueKind.Object or JsonValueKind.Array) return doc;
+        doc.Dispose();
+        return null;
+    }
+
+    private static bool Succeeded(JsonElement answer) => answer.TryGetProperty("success", out var ok) && ok.ValueKind == JsonValueKind.True;
 
     private void FailPending()
     {
@@ -569,6 +647,13 @@ public sealed class HomeAssistantService
                         et.EndsWith("_registry_updated", StringComparison.Ordinal))
                     {
                         _ = LoadRegistrySoonAsync(TimeSpan.FromSeconds(3), _cts?.Token ?? CancellationToken.None);
+                        break;
+                    }
+                    if (etEl.ValueKind == JsonValueKind.String && etEl.GetString() is "lovelace_updated" or "panels_updated")
+                    {
+                        var path = etEl.GetString() == "panels_updated" ? null
+                            : ev.TryGetProperty("data", out var saved) ? ReadAttr(saved, "url_path") ?? "" : "";
+                        DashboardChanged?.Invoke(path);
                         break;
                     }
                     if (ev.TryGetProperty("topic", out var topicEl) && topicEl.ValueKind == JsonValueKind.String)

@@ -10,9 +10,9 @@ public sealed record HaFloor(string Id, string Name, int Level);
 
 /// <summary>
 ///     What the entity registry says about one entity: its area (its own, else its device's), its device, whether
-///     it is a config/diagnostic entity, hidden or disabled.
+///     it is a config/diagnostic entity, hidden or disabled, and the decimals its number is shown with.
 /// </summary>
-public sealed record HaEntityInfo(string EntityId, string? AreaId, string? DeviceId, bool Auxiliary, bool Hidden);
+public sealed record HaEntityInfo(string EntityId, string? AreaId, string? DeviceId, bool Auxiliary, bool Hidden, int? Decimals = null);
 
 /// <summary>A snapshot of HA's area, floor, device and entity registries (immutable; replaced as a whole).</summary>
 public sealed class HaRegistry
@@ -77,9 +77,19 @@ public sealed class HaRegistry
             var area = Str(e, "area_id") ?? (device != null && deviceArea.TryGetValue(device, out var da) ? da : null);
             var aux = Str(e, "entity_category") != null;
             var hidden = Str(e, "hidden_by") != null || Str(e, "disabled_by") != null;
-            entities[id] = new HaEntityInfo(id, area, device, aux, hidden);
+            entities[id] = new HaEntityInfo(id, area, device, aux, hidden, Decimals(e));
         }
         return new HaRegistry(areas, floors, entities, deviceNames);
+    }
+
+    /// <summary>What the user set, else what the integration suggests.</summary>
+    private static int? Decimals(JsonElement entity)
+    {
+        if (!entity.TryGetProperty("options", out var options) || options.ValueKind != JsonValueKind.Object) return null;
+        foreach (var key in new[] { "display_precision", "suggested_display_precision" })
+            if (options.TryGetProperty("sensor", out var of) && of.ValueKind == JsonValueKind.Object &&
+                of.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.Number && v.TryGetInt32(out var decimals)) return decimals;
+        return null;
     }
 
     private static List<JsonElement> Items(string resultJson)

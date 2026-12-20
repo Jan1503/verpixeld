@@ -52,7 +52,7 @@ Whether you want to show the time, display weather information, run animations, 
 - 🔊 **Audio output** — PulseAudio, Bluetooth, or a network board ([PixTone](https://github.com/Jan1503/pixtone), UDP 7779). The boards are under Settings → Panels, their volume under Settings → Audio, even when nothing is playing. Extensions share that one stream and stay quiet while a movie owns it.
 - 📹 **Camera Motion Alerts** — Auto-switch to a camera feed when motion is detected
 - 🖼️ **Image & Video Upload** — Upload photos or stream video clips from any device to the display
-- 🏠 **Home Assistant Integration** — Live tiles (sensor, grid, graph, energy, weather, now-playing, climate, waste, **departures**), configurable wall toasts, and the wall itself as an MQTT device (notify, layout, brightness, night mode)
+- 🏠 **Home Assistant Integration** — Live tiles (sensor, grid, graph, energy, weather, now-playing, climate, waste, departures), **whole dashboards made in Home Assistant**, configurable wall toasts, and the wall itself as an MQTT device (notify, layout, brightness, night mode)
 - 🧲 **Live Layer Editor** — Drag, resize, duplicate, lock, nudge and undo canvases over the live preview; per-canvas brightness, opacity, and overlap hatching
 - 🕒 **Rich Clocks & Extensions** — Flexible Digital Clock (12/24h, BDF/seven-segment, glow, colour cycle) plus many extensions: games (Pac-Man, Snake, Pong, Tetris, Pixel Plumber, Street Crosser, Rainbow Breakout, Bubble Pop, Bomber Maze, Fruit Fall, Space Invaders, Dino, Flappy Bird), Weather, News Ticker, Now Playing, Falling Sand, and more
 - 🎮 **Play games from Studio** — The wall has no keyboard. Keys in the browser invoke **Controls** methods (`KeyboardShortcut`) on the selected game canvas; AutoPilot stops on the first key
@@ -141,6 +141,12 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 ## What's new
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
+
+### 2026-12-20 — Dashboards made in Home Assistant
+
+- **HA Dashboard** shows a dashboard of Home Assistant on the wall. Make it there with the usual editor, then give a canvas the extension and pick the dashboard with 🔍. What is saved in Home Assistant is on the wall at once. The cards are drawn anew for LEDs, see [CanvasManagement](https://github.com/Jan1503/canvasmanagement).
+- With [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) 1.1 dashboards are in the list **Extension** of every wall, and the actions `show_dashboard` and `show_entities` put a dashboard or a few values up for a while.
+- `GET /api/homeassistant/dashboards` lists them.
 
 ### 2026-12-18 — Smoke alarm on Phosphor
 
@@ -429,6 +435,7 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 
 **Tiles** (assign an extension to a canvas; searchable entity picker, `mdi:` icons):
 
+- **HA Dashboard** — a dashboard made in Home Assistant, with its sections, widths, views and visibility, or a plain list of entities. Cards: tile, entity, entities, glance, gauge, history graph, weather, thermostat, media, clock, markdown and more. The account of the token needs access to the dashboard
 - **HA Sensor** — one entity: value + unit + icon, threshold colouring, on/off badge, “last changed” age, state remapping, optional history sparkline
 - **HA Grid** — several entities on one canvas
 - **HA Graph** — history line/area for a numeric entity, seeded from the HA History API
@@ -447,7 +454,7 @@ Pull live state from Home Assistant over its WebSocket API (long-lived token, ke
 
 **Integration** — [verpixeld-homeassistant](https://github.com/Jan1503/verpixeld-homeassistant) adds every wall to Home Assistant without MQTT: light, media player with search, queue and announcements, live picture, layouts, alarm clock, and extensions, cameras or pictures for a while on top of the layout. Home Assistant finds the host by itself when both are connected and MQTT is there. It has everything the MQTT devices have, so those can be switched off then.
 
-**REST:** `GET /api/homeassistant/status`, `GET /api/homeassistant/entities`, `POST /api/homeassistant/toast`, `POST /api/homeassistant/notify`.
+**REST:** `GET /api/homeassistant/status`, `GET /api/homeassistant/entities`, `GET /api/homeassistant/dashboards`, `POST /api/homeassistant/toast`, `POST /api/homeassistant/notify`.
 
 ### 🧲 Live Layer Editor
 

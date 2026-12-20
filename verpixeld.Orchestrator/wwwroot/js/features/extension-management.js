@@ -246,6 +246,9 @@ function renderLeafInput(field, value, fieldId, marker, isReadOnly) {
     const multi = isMultiEntityField(field) ? 'true' : 'false';
     return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Pick entity"${dataAttrs({ action: 'ha-pick', field: fieldId, domain, multi })}>🔍</button></span>`;
   }
+  if (!isReadOnly && field.name === 'Dashboard') {
+    return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Pick dashboard"${dataAttrs({ action: 'dashboard-pick', field: fieldId })}>🔍</button></span>`;
+  }
   if (!isReadOnly && isPlaceField(field)) {
     return `<span class="ha-entity-field">${textInput}<button type="button" class="btn btn-tiny" title="Search place"${dataAttrs({ action: 'geo-pick', field: fieldId })}>🔍</button></span>`;
   }
@@ -666,6 +669,7 @@ function wireExtensionEditModal(modal, canvasName, methods) {
       'ext-move': el => extMoveItem(canvasName, el.dataset.param, Number(el.dataset.index), Number(el.dataset.dir)),
       'ext-remove': el => extRemoveItem(canvasName, el.dataset.param, Number(el.dataset.index)),
       'ha-pick': el => haPickEntity(el.dataset.field, el.dataset.domain, el.dataset.multi === 'true'),
+      'dashboard-pick': el => haPickDashboard(el.dataset.field),
       'geo-pick': el => geoPickPlace(el.dataset.field),
       invoke: el => {
         const method = methods.find(m => m.name === el.dataset.method);
@@ -850,6 +854,41 @@ function haPickChoose(fieldId, entityId, multi) {
 
 function haPickClose() {
   document.getElementById('ha-pick-modal')?.remove();
+}
+
+/** Lists the dashboards of Home Assistant for the extension "HA Dashboard". */
+export async function haPickDashboard(fieldId) {
+  if (!document.getElementById(fieldId)) return;
+  ensureHaPickStyles();
+  document.getElementById('ha-pick-modal')?.remove();
+  document.body.insertAdjacentHTML('beforeend', `
+    <div class="modal-overlay" id="ha-pick-modal">
+      <div class="modal-content" style="max-width:520px;">
+        <div class="modal-header">
+          <h2>Pick a dashboard</h2>
+          <button class="modal-close" data-action="close">${typeof ICONS !== 'undefined' ? ICONS.CLOSE : '✕'}</button>
+        </div>
+        <div class="modal-body">
+          <div class="ha-pick-list" id="ha-pick-list"><p class="text-muted">Loading…</p></div>
+        </div>
+      </div>
+    </div>`);
+  onAction(document.getElementById('ha-pick-modal'), {
+    close: () => haPickClose(),
+    choose: d => haPickChoose(fieldId, d.path, false)
+  });
+  const list = document.getElementById('ha-pick-list');
+  try {
+    const items = (await window.api.get('/api/homeassistant/dashboards'))?.data || [];
+    list.innerHTML = items.length
+      ? items.map(d => `<button type="button" class="ha-pick-item"${dataAttrs({ action: 'choose', path: d.path })}>
+          <span class="ha-pick-name">${escapeHtml(d.title)}</span>
+          <span class="ha-pick-meta">${escapeHtml(d.path || 'default dashboard')}</span>
+        </button>`).join('')
+      : '<p class="text-muted">Home Assistant is not connected. Enable it in Settings, then come back.</p>';
+  } catch (e) {
+    list.innerHTML = '<p class="text-muted">Failed to load the dashboards.</p>';
+  }
 }
 
 // ── Place search (Nominatim via the host) ──────────────────────────────────
