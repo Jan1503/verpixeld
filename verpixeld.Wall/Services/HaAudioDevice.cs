@@ -214,9 +214,9 @@ public sealed class HaAudioDevice : IDisposable
         var device = new
         {
             Identifiers = new[] { WallScope.HaId("verpixeld_audio") },
-            Name = WallScope.DeviceName("verpixeld audio"),
+            Name = WallScope.DeviceName("verpixeld Audio"),
             Manufacturer = "verpixeld",
-            Model = "Audio board",
+            Model = Say("Audio board", "Audio-Board"),
             ConfigurationUrl = _configUrl(),
             ViaDevice = WallScope.HaId("verpixeld_wall")
         };

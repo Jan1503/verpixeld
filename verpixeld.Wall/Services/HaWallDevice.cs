@@ -396,7 +396,7 @@ public sealed class HaWallDevice : IDisposable
         Identifiers = new[] { WallScope.HaId("verpixeld_wall") },
         Name = WallScope.DeviceName("verpixeld"),
         Manufacturer = "verpixeld",
-        Model = "LED Wall",
+        Model = Say("LED wall", "LED-Wand"),
         ConfigurationUrl = _configUrl()
     };
 
