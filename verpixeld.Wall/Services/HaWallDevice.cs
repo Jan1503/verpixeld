@@ -232,8 +232,11 @@ public sealed class HaWallDevice : IDisposable
             : $"[HA Device] layout '{name}' failed: {result.ErrorMessage}");
     }
 
+    private bool _german;
+
     private async Task PublishDiscoveryAsync()
     {
+        _german = (await _ha.LanguageAsync() ?? HomeAssistantBridge.Language).StartsWith("de", StringComparison.OrdinalIgnoreCase);
         var device = DevicePayload();
         var avail = $"{TopicPrefix}/availability";
         var options = LayoutOptions();
@@ -241,7 +244,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("notify", "verpixeld_wall", new
         {
-            Name = "Wall",
+            Name = Say("Wall", "Wand"),
             UniqueId = WallScope.HaId("verpixeld_wall_notify"),
             CommandTopic = $"{TopicPrefix}/notify",
             AvailabilityTopic = avail,
@@ -251,7 +254,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("text", "verpixeld_toast", new
         {
-            Name = "Toast",
+            Name = Say("Toast message", "Toast-Nachricht"),
             UniqueId = WallScope.HaId("verpixeld_wall_toast"),
             CommandTopic = $"{TopicPrefix}/toast/set",
             StateTopic = $"{TopicPrefix}/toast/state",
@@ -264,7 +267,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("sensor", "verpixeld_last_toast", new
         {
-            Name = "Last toast",
+            Name = Say("Last toast message", "Letzte Toast-Nachricht"),
             UniqueId = WallScope.HaId("verpixeld_wall_last_toast"),
             StateTopic = $"{TopicPrefix}/last_toast/state",
             JsonAttributesTopic = $"{TopicPrefix}/last_toast/attrs",
@@ -275,7 +278,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("switch", "verpixeld_night_mode", new
         {
-            Name = "Night mode schedule",
+            Name = Say("Night mode schedule", "Nachtmodus-Zeitplan"),
             UniqueId = WallScope.HaId("verpixeld_wall_night_mode"),
             CommandTopic = $"{TopicPrefix}/night_mode/set",
             StateTopic = $"{TopicPrefix}/night_mode/state",
@@ -288,7 +291,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("binary_sensor", "verpixeld_night_active", new
         {
-            Name = "Night active",
+            Name = Say("Night mode active", "Nachtmodus aktiv"),
             UniqueId = WallScope.HaId("verpixeld_wall_night_active"),
             StateTopic = $"{TopicPrefix}/night_active/state",
             PayloadOn = "ON",
@@ -300,7 +303,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("select", "verpixeld_layout", new
         {
-            Name = "Layout",
+            Name = Say("Layout", "Layout"),
             UniqueId = WallScope.HaId("verpixeld_wall_layout"),
             CommandTopic = $"{TopicPrefix}/layout/set",
             StateTopic = $"{TopicPrefix}/layout/state",
@@ -312,7 +315,7 @@ public sealed class HaWallDevice : IDisposable
 
         await PubConfig("number", "verpixeld_brightness", new
         {
-            Name = "Brightness",
+            Name = Say("Brightness", "Helligkeit"),
             UniqueId = WallScope.HaId("verpixeld_wall_brightness"),
             CommandTopic = $"{TopicPrefix}/brightness/set",
             StateTopic = $"{TopicPrefix}/brightness/state",
@@ -460,4 +463,7 @@ public sealed class HaWallDevice : IDisposable
         }
         catch { /* best effort, nothing to recover */ }
     }
+
+    /// <summary>The name in the language of Home Assistant: English, or German.</summary>
+    private string Say(string english, string german) => _german ? german : english;
 }
