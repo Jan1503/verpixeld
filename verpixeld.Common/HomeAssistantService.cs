@@ -425,7 +425,11 @@ public sealed class HomeAssistantService
         var answer = await RequestAsync(new { type = "energy/get_prefs" }, TimeSpan.FromSeconds(15));
         if (answer == null) return null;
         using var doc = JsonDocument.Parse(answer);
-        return Succeeded(doc.RootElement) && doc.RootElement.TryGetProperty("result", out var result) ? HaEnergyPrefs.Parse(result) : HaEnergyPrefs.None;
+        if (Succeeded(doc.RootElement)) return doc.RootElement.TryGetProperty("result", out var result) ? HaEnergyPrefs.Parse(result) : HaEnergyPrefs.None;
+        // Only "not found" means it was never set up; while Home Assistant starts, the command itself is still unknown.
+        return doc.RootElement.TryGetProperty("error", out var error) && error.ValueKind == JsonValueKind.Object &&
+               error.TryGetProperty("code", out var code) && code.ValueKind == JsonValueKind.String && code.GetString() == "not_found"
+            ? HaEnergyPrefs.None : null;
     }
 
     /// <summary>kWh by statistic for each hour of today, in local time; null when there was no answer.</summary>

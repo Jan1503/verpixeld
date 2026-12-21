@@ -114,6 +114,28 @@ public class HaBridgeFeedTests
         }
     }
 
+    [Theory]
+    [InlineData("not_found", true)]
+    [InlineData("unknown_command", false)]
+    public async Task Only_energy_that_was_never_set_up_is_empty(string code, bool empty)
+    {
+        await using var fake = await FakeHomeAssistant.StartAsync();
+        fake.EnergyError = code;
+        var ha = new HomeAssistantService(new HomeAssistantOptions { Enabled = true, BaseUrl = fake.Url, Token = FakeHomeAssistant.Token },
+            [], NullLogger<HomeAssistantService>.Instance);
+        ha.Start();
+        try
+        {
+            await Until(() => ha.Connected);
+            // While Home Assistant starts it does not know the command yet; that is no empty dashboard to keep for minutes.
+            Assert.Equal(empty ? HaEnergyPrefs.None : null, await ha.EnergyPrefsAsync());
+        }
+        finally
+        {
+            ha.Stop();
+        }
+    }
+
     [Fact]
     public void Energy_settings_of_older_versions_are_understood()
     {

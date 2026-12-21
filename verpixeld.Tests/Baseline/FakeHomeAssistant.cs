@@ -52,6 +52,9 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
     /// <summary>The settings of the energy dashboard; null if it was never set up.</summary>
     public JsonObject? Energy { get; set; }
 
+    /// <summary>The error code of "energy/get_prefs" without <see cref="Energy" />: "not_found" as Home Assistant says when it was never set up.</summary>
+    public string EnergyError { get; set; } = "not_found";
+
     /// <summary>Rows by statistic, by period ("5minute" or "hour").</summary>
     public ConcurrentDictionary<string, JsonObject> Statistics { get; } = new();
 
@@ -155,7 +158,7 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
         if (type == "lovelace/config" && !Dashboards.ContainsKey((string?)command["url_path"] ?? "") || type == "energy/get_prefs" && Energy == null)
         {
             await SendAsync(new JsonObject { ["id"] = id, ["type"] = "result", ["success"] = false,
-                ["error"] = new JsonObject { ["code"] = "config_not_found", ["message"] = "No config found." } }, socket);
+                ["error"] = new JsonObject { ["code"] = type == "energy/get_prefs" ? EnergyError : "config_not_found", ["message"] = "No config found." } }, socket);
             return;
         }
         await SendAsync(new JsonObject
