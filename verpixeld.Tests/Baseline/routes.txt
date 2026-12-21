@@ -202,6 +202,7 @@ POST /api/filters/test
 POST /api/gc/run
 POST /api/history/{index:int}/favorite
 POST /api/history/{index:int}/play
+POST /api/homeassistant/card-preview
 POST /api/homeassistant/notify
 POST /api/homeassistant/toast
 POST /api/identify

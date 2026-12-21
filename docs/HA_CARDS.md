@@ -2,6 +2,12 @@
 
 The automatic dashboards (`template:home`, `template:energy`, `template:security`, `template:room`) arrange themselves. If you want to decide what goes where, build a dashboard in Home Assistant and put verpixeld cards on it. The wall draws them exactly like the automatic dashboards, with the moving sky, the stream of energy and the shield. You can mix them with ordinary cards such as tiles, entities or gauges.
 
+## In the editor
+
+With the integration [verpixeld for Home Assistant](https://github.com/Jan1503/verpixeld-homeassistant) 1.3.0 or newer and verpixeld 2026.12.10 or newer the cards are in the card picker of Home Assistant: **Add card → verpixeld Home / Room / Security / Energy**. Their settings are fields (room, part, entities, made-up values), and the editor and the dashboard show the picture the wall draws, renewed every two seconds. One pixel of the wall is three pixels there.
+
+Without the integration the cards still work on the wall. Home Assistant then does not know them and shows a red box such as *Custom element doesn't exist: verpixeld-room* in their place; keep such a dashboard for the wall only, and edit it in the raw configuration editor.
+
 ## In five steps
 
 1. In Home Assistant open **Settings → Dashboards → Add dashboard → New dashboard from scratch**. Call it, for example, *Wall*; its address is then something like `dashboard-wall`.
@@ -10,7 +16,9 @@ The automatic dashboards (`template:home`, `template:energy`, `template:security
 4. In verpixeld add the **HA Dashboard** extension to the wall (or open the one you have) and set **Dashboard** to the address from step 1.
 5. Change the example: move cards, delete them, add others. The wall shows every change at once.
 
-Home Assistant itself does not know these cards. In the browser it shows a red box such as *Custom element doesn't exist: verpixeld-room* in their place. That is expected: they are meant for the wall. Keep such a dashboard for the wall only, and edit it in the raw configuration editor.
+With the integration you can also add the cards one by one with **Add card** instead of pasting an example.
+
+When there are several walls, `wall:` on a card names the one whose letters and settings draw its picture in the browser (by its id or name); without it the first wall does.
 
 ## The cards
 

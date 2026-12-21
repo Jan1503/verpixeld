@@ -1,5 +1,6 @@
 using System.Text.Json;
 using CanvasManagement.Interfaces;
+using verpixeld.Interfaces;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
@@ -35,6 +36,32 @@ public static class HomeAssistantEndpoints
                 path = d.Path, title = d.Title,
                 views = (HomeAssistantBridge.DashboardViews.GetValueOrDefault(d.Path) ?? HomeAssistantBridge.ReadyMadeViews(d.Path)).Select(v => new { title = v.Title, view = v.View })
             })));
+
+        // One card of a dashboard as the wall draws it, for the card editor of Home Assistant: {card, width, height}.
+        app.MapPost("/api/homeassistant/card-preview", async (HttpContext context) =>
+        {
+            JsonElement wanted;
+            try
+            {
+                wanted = await context.Request.ReadFromJsonAsync<JsonElement>(context.RequestAborted);
+            }
+            catch (JsonException)
+            {
+                return ApiResponse.Fail("No JSON");
+            }
+            if (wanted.ValueKind != JsonValueKind.Object || !wanted.TryGetProperty("card", out var card) || card.ValueKind != JsonValueKind.Object)
+                return ApiResponse.Fail("A card is needed");
+            var width = wanted.TryGetProperty("width", out var w) && w.TryGetInt32(out var wi) ? wi : 192;
+            var height = wanted.TryGetProperty("height", out var h) && h.TryGetInt32(out var hi) ? hi : 96;
+            // The type of the extension sets the drawing up once it is ready; letters come from a canvas of this wall.
+            if (HomeAssistantBridge.CardPicture == null &&
+                app.Services.GetRequiredService<IExtensionDiscovery>().GetAvailableTypes().FirstOrDefault(t => t.Name == "HomeAssistantDashboardExtension") is { } type)
+                System.Runtime.CompilerServices.RuntimeHelpers.RunClassConstructor(type.TypeHandle);
+            var canvas = app.Services.GetRequiredService<IDisplayLayoutManager>().GetAllCanvases().Select(c => c.Canvas).FirstOrDefault();
+            if (HomeAssistantBridge.CardPicture is not { } draw || canvas == null) return ApiResponse.Fail("The extension HA Dashboard is not there");
+            var png = draw(canvas, card.GetRawText(), Math.Clamp(width, 8, 1024), Math.Clamp(height, 8, 1024));
+            return png == null ? ApiResponse.Fail("This card cannot be drawn") : Results.File(png, "image/png");
+        });
 
         // List known entities. ?q= searches name/id; ?domain=sensor limits to that HA domain.
         app.MapGet("/api/homeassistant/entities", (string? q, string? domain) =>
