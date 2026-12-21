@@ -27,7 +27,7 @@ When there are several walls, `wall:` on a card names the one whose letters and 
 | `custom:verpixeld-home` | Clock, weather under a moving sky, the warmth of every room, what is on or open | `show: sky` (clock and weather only), `show: rooms` (the rooms and the line below them only) |
 | `custom:verpixeld-room` | One room: warmth now and over the last day, humidity, lights, windows, heating, air, music, motion | `area:` the room, by its name or area id (without it the rooms take turns), `show: warmth` (without the tiles) |
 | `custom:verpixeld-security` | A shield for all secure, open or alarm, locks, contacts, smoke detectors, motion and what happened last | `show: shield`, `show: tiles` or `show: events` for one part |
-| `custom:verpixeld-energy` | Where the power comes from and where it goes, and the hours of today | none |
+| `custom:verpixeld-energy` | Where the power comes from and where it goes, and the hours of today | `use:` devices shown first and always, by any of their sensors (power, energy or current); `leave_out:` devices never shown |
 
 Every card also takes these options:
 
