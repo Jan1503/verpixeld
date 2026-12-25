@@ -37,8 +37,9 @@ public sealed class HomeAssistantService
 
     // A connection that died without a close (Home Assistant restarted, a NAT entry expired) stays "open" here
     // and the values on the wall stand still. A ping every 20 s must be answered; 60 s of silence ends it.
-    private static readonly TimeSpan PingEvery = TimeSpan.FromSeconds(20);
-    private static readonly TimeSpan SilentLimit = TimeSpan.FromSeconds(60);
+    internal TimeSpan PingEvery { get; init; } = TimeSpan.FromSeconds(20);
+    internal TimeSpan SilentLimit { get; init; } = TimeSpan.FromSeconds(60);
+    internal TimeSpan LoginLimit { get; init; } = TimeSpan.FromSeconds(30);
     private volatile bool _mqttResultSeen;
 
     // Commands that wait for their answer (RequestAsync): id -> the whole "result" message.
@@ -213,10 +214,17 @@ public sealed class HomeAssistantService
         {
             try
             {
+                bool loggedIn;
                 using var ws = new ClientWebSocket();
-                await ws.ConnectAsync(new Uri(wsUrl), ct);
+                // The ping only watches a connection that is up; until then this limit does.
+                using (var login = CancellationTokenSource.CreateLinkedTokenSource(ct))
+                {
+                    login.CancelAfter(LoginLimit);
+                    await ws.ConnectAsync(new Uri(wsUrl), login.Token);
+                    loggedIn = await AuthenticateAsync(ws, login.Token);
+                }
 
-                if (!await AuthenticateAsync(ws, ct))
+                if (!loggedIn)
                 {
                     _log.LogError("Authentication failed — check the token. Retrying in 30s.");
                     await Task.Delay(TimeSpan.FromSeconds(30), ct);
@@ -259,7 +267,9 @@ public sealed class HomeAssistantService
                     await keepAlive;
                 }
             }
-            catch (OperationCanceledException)
+            // Only when it is told to stop: ws.Abort() of the ping and the limit of the login end up here as
+            // an OperationCanceledException too, and after those it has to connect again.
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
             {
                 break;
             }
@@ -630,11 +640,12 @@ public sealed class HomeAssistantService
                     ws.Abort();   // ends the receive loop; the connect loop starts over
                     return;
                 }
-                await SendAsync(ws, new { id = Interlocked.Increment(ref _nextId), type = "ping" }, ct);
+                // With a limit: a send that is stuck must not keep this from noticing the silence.
+                await SendAsync(ws, new { id = Interlocked.Increment(ref _nextId), type = "ping" }, ct).WaitAsync(PingEvery, ct);
             }
         }
         catch (OperationCanceledException) { }
-        catch (Exception ex) when (ex is WebSocketException or InvalidOperationException or ObjectDisposedException)
+        catch (Exception ex) when (ex is WebSocketException or InvalidOperationException or ObjectDisposedException or TimeoutException)
         {
             ws.Abort();
         }

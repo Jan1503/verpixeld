@@ -102,13 +102,16 @@ internal sealed class FakeHomeAssistant : IAsyncDisposable
         }
     });
 
+    /// <summary>Answers nothing any more but keeps its connections open, as a computer that froze does.</summary>
+    public volatile bool Silent;
+
     /// <summary>Ends the connection without a goodbye, as a restart does.</summary>
     public void Drop() => _socket?.Abort();
 
     /// <param name="to">Who asked; events go to the latest connection.</param>
     private async Task SendAsync(JsonObject message, WebSocket? to = null)
     {
-        if ((to ?? _socket) is not { } socket) return;
+        if (Silent || (to ?? _socket) is not { } socket) return;
         await _send.WaitAsync();
         try
         {
