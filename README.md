@@ -142,6 +142,12 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-29 — One way to all settings of an extension
+
+- **Studio**: what a canvas shows is listed below the preview. A click on an item opens its settings beside the preview: presets, actions and the settings in groups, lists as pages of their own. This replaces the gear, the four squares and the dialog. What a preset, an action or a remote control changes is shown at once, a value that is not possible says why next to its field, and **Reset** brings every default back. The Studio follows the light and dark theme.
+- **From outside**: `/api/canvas/{name}/extension` reads and changes the settings of the extension on a canvas, chooses a preset and calls an action (see the API table below). Every answer to a change has the values as they are now, and `/api/state/events` tells of changes. This replaces `assign`, `stop`, `configure`, `restart`, `invoke`, `methods` and `content/{canvas}` under `/api/layout`. The Home Assistant integration needs version 1.4.0 for `verpixeld.call_method`.
+- **Rotation**: what you change on an item while it is on the wall belongs to the item, also when a remote control or an action changed it. An item that is moved, copied or taken off the list no longer mixes up which one is on display.
+
 ### 2026-12-20 — Dashboards made in Home Assistant
 
 - **HA Dashboard** shows a dashboard of Home Assistant on the wall. Make it there with the usual editor, then give a canvas the extension and pick the dashboard with 🔍. What is saved in Home Assistant is on the wall at once. The cards are drawn anew for LEDs, see [CanvasManagement](https://github.com/Jan1503/canvasmanagement).
@@ -284,7 +290,7 @@ Settings → Output greys out **HDMI**, **SPI** and **Hardware (GPIO)** in Docke
 
 ### 2026-08-26 — Studio keyboard for games, Docker media paths
 
-The LED wall has no keyboard. Studio now binds keys to extension methods whose `Category` is **Controls** (`wwwroot/js/features/game-input.js`). Shortcuts show as `<kbd>` on the method buttons. Typing in inputs is ignored; key-repeat is ignored. `POST /api/layout/invoke/{canvas}` accepts `args` **or** `parameters`. The first key takes over from AutoPilot — see the game list in [CanvasManagement](https://github.com/Jan1503/canvasmanagement).
+The LED wall has no keyboard. Studio now binds keys to extension methods whose `Category` is **Controls** (`wwwroot/js/features/game-input.js`). Shortcuts show as `<kbd>` on the action buttons. Typing in inputs is ignored; key-repeat is ignored. The first key takes over from AutoPilot — see the game list in [CanvasManagement](https://github.com/Jan1503/canvasmanagement).
 
 Layer editor **Add Media** lists the recursive NAS library (`GET /api/media/videos`) with a wait state so a large share does not look frozen. Video rotation resolves files against `Media/` as well as `Media/Videos/`, so a Docker mount with movies at `Media/Movies/…` actually plays.
 
@@ -945,7 +951,14 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `PUT` | `/api/walls/{id}/default` | Make it the default wall, which answers addresses that name none |
 | any | `/wall/{id}/api/…` | The endpoints below for this wall; without `/wall/{id}` the default wall answers |
 | `GET` | `/api/state` | Everything a remote control needs in one answer: light, layout, what is on the canvases, player, sleep timer. `lists` changes when layouts, favorites, stations or remembered songs do |
-| `GET` | `/api/state/events` | The same as server-sent events: once at the start and again after every change |
+| `GET` | `/api/state/events` | The same as server-sent events: once at the start and again after every change. `settings` of a content goes up when a setting of its extension changes |
+| `GET` | `/api/extensions/available` | All extensions with their parameters (type, limits, default), presets and actions |
+| `GET` | `/api/canvas/{name}/extension` | The extension on a canvas: description, parameters, presets, actions and `settings`, the values now |
+| `PUT` / `DELETE` | `/api/canvas/{name}/extension` | Put an extension on a canvas: `{extension, settings}` (`settings` optional) / take it away |
+| `PATCH` | `/api/canvas/{name}/extension/settings` | Change only the parameters named, e.g. `{"ShowSeconds": false}`. If one is not possible, none is changed and `detail` says why for each |
+| `DELETE` | `/api/canvas/{name}/extension/settings` | Bring every setting back to its default |
+| `POST` | `/api/canvas/{name}/extension/presets/{id}` | Give the extension the look of a preset |
+| `POST` | `/api/canvas/{name}/extension/actions/{action}` | Do something the extension offers: `{arguments: [...]}`, optional |
 | `GET` / `POST` / `DELETE` | `/api/show` | Something over the whole wall for a while: `{extension, config}`, `{cameras: [addresses of one camera]}` or `{image}`, each with optional `title` and `seconds`. The layout below goes on; `DELETE` ends it early |
 | `GET` | `/api/media/status` | Full media player status (playback, position, metadata, alert state) |
 | `GET` | `/api/media/browse` | Folder listing for Local Media (`path=` relative to the Media root) |

@@ -1,5 +1,5 @@
 using System.Text.Json;
-using verpixeld.Configuration;
+using verpixeld.Interfaces;
 using verpixeld.Layout;
 using verpixeld.Services;
 
@@ -13,6 +13,7 @@ public static class CanvasRotationEndpoints
     public static void MapCanvasRotationEndpoints(this WebApplication app)
     {
         var svc = app.Services.GetRequiredService<CanvasRotationService>();
+        var contents = app.Services.GetRequiredService<ICanvasContentManager>();
         app.MapGet("/api/canvas/{name}/rotation", (string name) =>
         {
             var cfg = svc.GetConfig(name);
@@ -29,33 +30,21 @@ public static class CanvasRotationEndpoints
             }));
         });
 
-        // Add a content item with a chosen extension (and optional config) — used by the Content list UI.
+        // Add a content item with a chosen extension (and optional settings) — used by the Content list UI.
         app.MapPost("/api/canvas/{name}/rotation/add-extension", async (string name, HttpContext context) =>
         {
             using var reader = new StreamReader(context.Request.Body);
             var body = await reader.ReadToEndAsync();
-            var req = JsonSerializer.Deserialize<AddExtensionRequest>(body, JsonOpts);
+            var req = JsonSerializer.Deserialize<ExtensionEndpoints.AssignRequest>(body, JsonOpts);
             if (req == null || string.IsNullOrWhiteSpace(req.Extension))
                 return Results.Json(new ApiResponse<string>(false, Error: "Extension is required"));
-            svc.AddStep(name, req.Extension, req.Config);
-            return Results.Json(new ApiResponse<string>(true, "Item added"));
-        });
-
-        app.MapGet("/api/canvas/{name}/rotation/step/{index:int}", (string name, int index) =>
-        {
-            var step = svc.GetStep(name, index);
-            return step == null
-                ? Results.Json(new ApiResponse<object>(false, Error: "Step not found"))
-                : Results.Json(new ApiResponse<object>(true, new { extension = step.Extension, config = step.Config }));
-        });
-
-        app.MapPut("/api/canvas/{name}/rotation/step/{index:int}/config", async (string name, int index, HttpContext context) =>
-        {
-            using var reader = new StreamReader(context.Request.Body);
-            var body = await reader.ReadToEndAsync();
-            var config = JsonSerializer.Deserialize<Dictionary<string, object>>(body, JsonOpts);
-            svc.SetStepConfig(name, index, config);
-            return Results.Json(new ApiResponse<string>(true, "Item updated"));
+            return ExtensionEndpoints.Answer(() =>
+            {
+                var type = contents.FindExtension(req.Extension);
+                if (req.Settings != null) ExtensionSettings.Check(type, req.Settings);
+                svc.AddStep(name, type.DisplayName, req.Settings);
+                return ApiResponse.Ok("Item added");
+            });
         });
 
         app.MapPost("/api/canvas/{name}/rotation/duplicate-step", (string name, int index) =>
@@ -92,14 +81,6 @@ public static class CanvasRotationEndpoints
             return Results.Json(ok
                 ? new ApiResponse<string>(true, "Step applied")
                 : new ApiResponse<string>(false, Error: "Step not found"));
-        });
-
-        app.MapPost("/api/canvas/{name}/rotation/update-step", (string name, int index) =>
-        {
-            var ok = svc.UpdateStep(name, index);
-            return Results.Json(ok
-                ? new ApiResponse<string>(true, "Step updated")
-                : new ApiResponse<string>(false, Error: "No content on canvas to capture"));
         });
 
         app.MapPost("/api/canvas/{name}/rotation/add-current", (string name) =>
@@ -180,48 +161,22 @@ public static class CanvasRotationEndpoints
     {
         if (string.Equals(s.Type, "camera", StringComparison.OrdinalIgnoreCase))
         {
-            var fx = s.Config != null && s.Config.TryGetValue("effect", out var e)
-                ? ConfigNormalizer.NormalizeValue(e)?.ToString()
-                : null;
+            var fx = s.Text("effect");
             return string.IsNullOrWhiteSpace(fx) || fx == "none" ? "USB camera" : "USB camera · " + fx;
         }
 
         if (string.Equals(s.Type, "media", StringComparison.OrdinalIgnoreCase))
-        {
-            if (s.Config != null && s.Config.TryGetValue("file", out var f))
-            {
-                var name = ConfigNormalizer.NormalizeValue(f)?.ToString();
-                if (!string.IsNullOrWhiteSpace(name)) return Trim(name);
-            }
-            return "video";
-        }
+            return s.Text("file") is { } file ? Trim(file) : "video";
 
-        if (s.Config == null || s.Config.Count == 0) return "";
+        if (LabelKeys.Select(s.Text).FirstOrDefault(t => !string.IsNullOrWhiteSpace(t)) is { } label) return Trim(label);
 
-        foreach (var key in LabelKeys)
-            if (s.Config.TryGetValue(key, out var v))
-            {
-                var str = ConfigNormalizer.NormalizeValue(v)?.ToString();
-                if (!string.IsNullOrWhiteSpace(str)) return Trim(str);
-            }
-
-        // Fallback: first non-empty config value.
-        foreach (var kv in s.Config)
-        {
-            var str = ConfigNormalizer.NormalizeValue(kv.Value)?.ToString();
-            if (!string.IsNullOrWhiteSpace(str)) return $"{kv.Key}={Trim(str)}";
-        }
-
-        return "";
+        // Fallback: the first setting that has a value short enough to show, so no lists.
+        var first = s.Config?.FirstOrDefault(v => v.Value.ValueKind is not (JsonValueKind.Array or JsonValueKind.Object)
+                                                  && !string.IsNullOrWhiteSpace(s.Text(v.Key))).Key;
+        return first == null ? "" : $"{first}={Trim(s.Text(first)!)}";
     }
 
     private static string Trim(string s) => s.Length > 30 ? "…" + s[^29..] : s;
-
-    private class AddExtensionRequest
-    {
-        public string Extension { get; set; } = string.Empty;
-        public Dictionary<string, object>? Config { get; set; }
-    }
 
     private class AddMediaRequest
     {

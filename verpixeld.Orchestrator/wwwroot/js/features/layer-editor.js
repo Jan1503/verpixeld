@@ -5,7 +5,7 @@
 import { API_BASE, ICONS, wallKey } from '../constants.js';
 import { updateCameraTargetCanvases } from './camera-stream.js';
 import { updateDrawTargetCanvases } from './draw-mode.js';
-import { editExtensionParameters, geoPickPlace, haPickDashboard, haPickEntity, haPickView, leafKind, readFieldValue, renderField, setupPageLink } from './extension-management.js';
+import { SettingsPanel } from './extension-settings.js';
 import { assignExtensionToCanvas } from './layout-management.js';
 import { openPlaylistDialog } from './playlist.js';
 import { deleteSavedLayout, loadSavedLayout, setAsDefaultLayout } from './saved-layouts.js';
@@ -299,10 +299,12 @@ function buildStudioBodyHtml() {
               <img id="le-stream" class="le-stream" alt="preview" draggable="false" />
             </div>
           </div>
+          <section class="le-pane le-content" aria-label="Content" id="le-content"></section>
         </div>
         <aside class="le-pane le-inspector" id="le-inspector">
           <p class="le-hint">Select a canvas to edit it.</p>
         </aside>
+        <aside class="le-pane le-inspector le-settings" id="le-settings" aria-label="Content settings" hidden></aside>
       </div>
     </div>`;
 }
@@ -312,7 +314,6 @@ async function mountStudio() {
   if (_studioMounted) return;
   const panel = document.getElementById('tab-studio');
   if (!panel) return;
-  ensureLayerEditorStyles();
   try {
     const disp = await window.api.get('/api/canvas/display');
     if (disp?.data?.width > 0) { layerEditor.dispW = disp.data.width; layerEditor.dispH = disp.data.height; }
@@ -350,7 +351,7 @@ async function mountStudio() {
   window.addEventListener('resize', leFitStage);
 }
 
-// Every control of the Studio (toolbar, inspector, content list, quick params, scenes menu), by marker.
+// Every control of the Studio (toolbar, inspector, content list, scenes menu), by marker.
 function wireStudio(panel) {
   const index = el => Number(el.dataset.index);
   wire(panel, {
@@ -370,24 +371,15 @@ function wireStudio(panel) {
       'le-align': el => layerEditorAlign(el.dataset.align),
       'le-fit': el => layerEditorFit(el.dataset.fit),
       'le-z': el => layerEditorZ(el.dataset.dir),
-      'le-params': el => contentToggleParams(index(el)),
-      'le-full-params': el => contentFullParams(index(el)),
+      'le-item-open': el => contentOpen(index(el)),
       'le-replace': () => contentChangeSingle(),
       'le-clear': () => contentClear(),
       'le-content-add': () => contentAdd(),
       'le-content-media': () => contentAddMedia(),
       'le-content-camera': () => contentAddCamera(),
-      'le-apply': el => contentApply(index(el)),
       'le-step-duplicate': el => contentDuplicate(index(el)),
       'le-step-move': el => contentMove(index(el), Number(el.dataset.dir)),
-      'le-step-remove': el => contentRemove(index(el)),
-      'le-params-save': el => contentSaveParams(index(el)),
-      'le-full-editor': (el, ev) => { ev.preventDefault(); editExtensionParameters(el.dataset.name); },
-      // entity / place pickers rendered by renderField in the quick params
-      'ha-pick': el => haPickEntity(el.dataset.field, el.dataset.domain, el.dataset.multi === 'true'),
-      'dashboard-pick': el => haPickDashboard(el.dataset.field),
-      'view-pick': el => haPickView(el.dataset.field),
-      'geo-pick': el => geoPickPlace(el.dataset.field)
+      'le-step-remove': el => contentRemove(index(el))
     },
     change: {
       'le-snap': el => { layerEditor.snap = el.checked; },
@@ -471,9 +463,11 @@ async function lePollLayout() {
     const canvases = stack?.data || [];
     const contentMap = {};
     (content?.data?.contents || []).forEach(c => { contentMap[c.canvasName] = c; });
+    leFollowContent(contentMap);
     const fp = leLayoutFingerprint(canvases, contentMap);
     if (fp === _studioFp) return;
     await refreshLayerEditor({ skipInspector: true, emitLayout: false });
+    if (window.leContent?.name === layerEditor.selected) await loadContentSection(layerEditor.selected);
   } catch (e) { /* intro / not ready yet */ }
 }
 
@@ -481,6 +475,7 @@ function unmountStudio() {
   if (!_studioMounted) return;
   leHideMenu(document.getElementById('le-scenes-menu'));
   leHideMenu(document.getElementById('le-new-menu'));
+  leCloseSettings();
   if (_studioPoll) { clearInterval(_studioPoll); _studioPoll = null; }
   _studioFp = '';
   document.removeEventListener('mousemove', leOnMove);
@@ -639,6 +634,7 @@ function renderInspector() {
   const c = layerEditor.canvases.find(x => x.name === layerEditor.selected);
   if (!c) {
     pane.innerHTML = '<p class="le-hint">Select a canvas to edit it.</p>';
+    leCloseSettings();
     return;
   }
   const pct = Math.round((c.opacity ?? 1) * 100);
@@ -725,13 +721,14 @@ function renderInspector() {
     ${isSys ? '' : `<div class="le-section">
       <div class="le-section-title">Effects</div>
       <div id="le-effects" class="le-effects"></div>
-    </div>`}
-
-    <div class="le-section">
-      <div class="le-section-title">Content</div>
-      <div id="le-content"></div>
-    </div>`;
+    </div>`}`;
   if (!isSys) renderCanvasEffects(c.name);
+  renderContent(c, isSys);
+}
+
+// BELOW THE PREVIEW — what the selected canvas shows.
+function renderContent(c, isSys) {
+  if (settingsPanel?.canvas !== c.name) leCloseSettings();
   if (isSys) {
     const host = document.getElementById('le-content');
     if (host)
@@ -1611,85 +1608,68 @@ async function loadContentSection(name) {
   renderContentSection();
 }
 
+const ADD_CONTENT = `
+  <div class="le-add-row">
+    <button class="btn btn-small btn-secondary" data-action="le-content-add">+ Add</button>
+    <button class="btn btn-small btn-secondary le-add-media" data-action="le-content-media">🎬 Media</button>
+    <button class="btn btn-small btn-secondary" data-action="le-content-camera">📷 Camera</button>
+  </div>`;
+
+const STREAM_ICONS = { media: '🎬', camera: '📷' };
+
 function renderContentSection() {
   const host = document.getElementById('le-content');
   if (!host) return;
   const s = window.leContent;
-  const steps = s.steps;
-
-  if (steps.length === 0) {
-    if (s.single && s.single.extensionName) {
-      host.innerHTML =
-        `<div class="le-content-row">
-           <span class="le-content-name">${escapeHtml(s.single.extensionName)}</span>
-           <span class="playlist-actions">
-             <button class="btn-icon" title="Quick parameters" data-action="le-params" data-index="0">⚙</button>
-             <button class="btn-icon" title="Full editor (lists, tables, actions)" data-action="le-full-params" data-index="0">⊞</button>
-             <button class="btn-icon" title="Replace content" data-action="le-replace">⇄</button>
-             <button class="btn-icon" title="Remove" data-action="le-clear">✕</button>
-           </span>
-         </div>
-         <div id="le-params-0" class="le-params"></div>
-         <div class="le-add-row">
-           <button class="btn btn-small btn-secondary" data-action="le-content-add">+ Add</button>
-           <button class="btn btn-small btn-secondary le-add-media" data-action="le-content-media">🎬 Media</button>
-           <button class="btn btn-small btn-secondary" data-action="le-content-camera">📷 Camera</button>
-         </div>`;
-    } else {
-      host.innerHTML =
-        `<p class="le-hint">No content yet.</p>
-         <div class="le-add-row">
-           <button class="btn btn-small btn-primary" data-action="le-content-add">+ Add</button>
-           <button class="btn btn-small btn-secondary le-add-media" data-action="le-content-media">🎬 Media</button>
-           <button class="btn btn-small btn-secondary" data-action="le-content-camera">📷 Camera</button>
-         </div>`;
-    }
-    return;
-  }
-
-  const rotating = steps.length > 1;
-  const head = rotating
-    ? `<div class="le-rotate-head">
-         <label class="le-check"><input type="checkbox" id="le-rot-enabled" ${s.enabled ? 'checked' : ''} data-change="le-rotation"> Rotate</label>
-         <label class="le-sel-lbl">every <input type="number" id="le-rot-interval" min="2" max="3600" value="${s.interval}" data-change="le-rotation">s</label>
-         <select id="le-rot-transition" title="Transition" data-change="le-rotation"><option value="Fade">Fade</option><option value="Instant">Instant</option></select>
-         <label class="le-check"><input type="checkbox" id="le-rot-loop" ${s.loop ? 'checked' : ''} data-change="le-rotation"> Loop</label>
-         <label class="le-check" title="All canvases of this layout switch at the same moment. Each keeps its own interval; with different intervals they meet whenever both are due."><input type="checkbox" ${s.sync ? 'checked' : ''} data-change="le-rotation-sync"> Sync all canvases</label>
-       </div>`
-    : `<p class="le-hint">Add another item below to rotate this canvas.</p>`;
-
-  const rows = steps.map((st, i) => {
-    const isStream = (st.type === 'media' || st.type === 'camera');
-    const sicon = st.type === 'camera' ? '📷 ' : (st.type === 'media' ? '🎬 ' : '');
-    const cfgBtn = isStream
-      ? `<button class="btn-icon" title="Show on display" data-action="le-apply" data-index="${i}">▶</button>`
-      : `<button class="btn-icon" title="Show on display & quick-edit parameters" data-action="le-params" data-index="${i}">⚙</button>
-         <button class="btn-icon" title="Full editor (lists, tables, actions)" data-action="le-full-params" data-index="${i}">⊞</button>`;
-    return `
-    <div class="playlist-row${i === s.activeIndex ? ' le-active' : ''}">
-      <span class="playlist-name" title="${escapeHtml(st.detail || '')}">${i === s.activeIndex ? '▶ ' : ''}${i + 1}. ${sicon}${escapeHtml(st.extension)}${st.detail ? ` <span class="le-step-detail">${escapeHtml(st.detail)}</span>` : ''}</span>
-      <span class="playlist-actions">
-        ${cfgBtn}
-        <button class="btn-icon" title="Duplicate" data-action="le-step-duplicate" data-index="${i}">⧉</button>
-        <button class="btn-icon" title="Up" data-action="le-step-move" data-index="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button>
-        <button class="btn-icon" title="Down" data-action="le-step-move" data-index="${i}" data-dir="1" ${i === steps.length - 1 ? 'disabled' : ''}>▼</button>
-        <button class="btn-icon" title="Remove" data-action="le-step-remove" data-index="${i}">✕</button>
-      </span>
-    </div>
-    <div id="le-params-${i}" class="le-params"></div>`;
-  }).join('');
-
-  host.innerHTML = head +
-    `<div class="playlist-list">${rows}</div>
-     <div class="le-add-row">
-       <button class="btn btn-small btn-secondary" data-action="le-content-add">+ Add</button>
-       <button class="btn btn-small btn-secondary le-add-media" data-action="le-content-media">🎬 Media</button>
-       <button class="btn btn-small btn-secondary" data-action="le-content-camera">📷 Camera</button>
-     </div>`;
-  const tsel = document.getElementById('le-rot-transition');
-  if (tsel) tsel.value = s.transition;
+  const rows = s.steps.length ? s.steps.map((step, i) => stepRow(step, i, s)).join('')
+    : s.single?.extensionName ? singleRow(s.single) : '';
+  host.innerHTML = `
+    <div class="le-pane-title">Content of ${escapeHtml(s.name)}</div>
+    ${s.steps.length > 1 ? rotationRow(s) : ''}
+    ${rows ? `<ul class="le-items">${rows}</ul>` : '<p class="le-hint">No content yet.</p>'}
+    ${s.steps.length === 1 ? '<p class="le-hint">Add another item to rotate this canvas.</p>' : ''}
+    ${ADD_CONTENT}`;
   if (leMediaBusy) setAddMediaBusy(true);
 }
+
+function rotationRow(s) {
+  const transition = name => `<option value="${name}"${s.transition === name ? ' selected' : ''}>${name}</option>`;
+  return `<div class="le-rotate-head">
+    <label class="le-check"><input type="checkbox" id="le-rot-enabled" ${s.enabled ? 'checked' : ''} data-change="le-rotation"> Rotate</label>
+    <label class="le-sel-lbl">every <input type="number" id="le-rot-interval" min="2" max="3600" value="${s.interval}" data-change="le-rotation">s</label>
+    <select id="le-rot-transition" title="Transition" data-change="le-rotation">${transition('Fade')}${transition('Instant')}</select>
+    <label class="le-check"><input type="checkbox" id="le-rot-loop" ${s.loop ? 'checked' : ''} data-change="le-rotation"> Loop</label>
+    <label class="le-check" title="All canvases of this layout switch at the same moment. Each keeps its own interval; with different intervals they meet whenever both are due."><input type="checkbox" ${s.sync ? 'checked' : ''} data-change="le-rotation-sync"> Sync all canvases</label>
+  </div>`;
+}
+
+// An item opens with a click: an extension goes on display with its settings beside it, a stream just on display.
+function itemRow({ index, icon, name, detail, shown, settings, buttons }) {
+  return `<li class="le-item${shown ? ' is-shown' : ''}">
+    <button type="button" class="le-item-main" title="${settings ? 'Settings' : 'Show on display'}" data-action="le-item-open" data-index="${index}">
+      ${icon}<span class="le-item-name">${escapeHtml(name)}${detail ? ` <span class="le-step-detail">${escapeHtml(detail)}</span>` : ''}</span>
+      ${settings ? '<span class="le-item-go">Settings ›</span>' : ''}
+    </button>
+    ${buttons}
+  </li>`;
+}
+
+const singleRow = content => itemRow({
+  index: 0, icon: leExtIcon(content.extensionName), name: content.extensionName, shown: true, settings: true,
+  buttons: `
+    <button class="le-ico" title="Replace content" data-action="le-replace">⇄</button>
+    <button class="le-ico" title="Remove" data-action="le-clear">✕</button>`
+});
+
+const stepRow = (step, i, s) => itemRow({
+  index: i, icon: STREAM_ICONS[step.type] ?? leExtIcon(step.extension), name: step.extension, detail: step.detail,
+  shown: i === s.activeIndex, settings: !STREAM_ICONS[step.type],
+  buttons: `
+    <button class="le-ico" title="Duplicate" data-action="le-step-duplicate" data-index="${i}">⧉</button>
+    <button class="le-ico" title="Up" data-action="le-step-move" data-index="${i}" data-dir="-1" ${i === 0 ? 'disabled' : ''}>▲</button>
+    <button class="le-ico" title="Down" data-action="le-step-move" data-index="${i}" data-dir="1" ${i === s.steps.length - 1 ? 'disabled' : ''}>▼</button>
+    <button class="le-ico" title="Remove" data-action="le-step-remove" data-index="${i}">✕</button>`
+});
 
 function contentAdd() {
   const name = window.leContent?.name || layerEditor.selected;
@@ -1706,15 +1686,9 @@ function contentAdd() {
       await window.api.post(base + '/add-current', {});
     }
     await window.api.post(base + '/add-extension', { extension: ext });
-    // Display the item we just added so it's visible and editable (a bare step otherwise stays blank
-    // until rotation runs).
-    try {
-      const r = await window.api.get(base);
-      const cnt = (r.data?.steps || []).length;
-      if (cnt > 0) await window.api.post(base + '/apply-step?index=' + (cnt - 1), {});
-    } catch (e) { /* ignore */ }
     await refreshLayerEditor();
     await loadContentSection(name);
+    await contentOpen(window.leContent.steps.length - 1); // on display, with its settings
   });
 }
 
@@ -1723,8 +1697,9 @@ function contentChangeSingle() {
   if (!name || typeof assignExtensionToCanvas !== 'function') return;
   if (LE_SYS.includes(name)) return;
   assignExtensionToCanvas(name, async (ext) => {
-    await window.api.post('/api/layout/assign', { canvasName: name, extensionName: ext });
+    await window.api.put('/api/canvas/' + encodeURIComponent(name) + '/extension', { extension: ext });
     await refreshLayerEditor();
+    await contentOpen(0);
   });
 }
 
@@ -1872,12 +1847,6 @@ async function leCamAdd() {
 }
 
 // Preview a step on the display (used for media/camera steps, which have no inline params).
-async function contentApply(i) {
-  const name = window.leContent.name;
-  await window.api.post('/api/canvas/' + encodeURIComponent(name) + '/rotation/apply-step?index=' + i, {});
-  await loadContentSection(name);
-}
-
 async function contentRemove(i) {
   const name = window.leContent.name;
   await window.api.post('/api/canvas/' + encodeURIComponent(name) + '/rotation/remove-step?index=' + i, {});
@@ -1887,7 +1856,7 @@ async function contentRemove(i) {
 async function contentClear() {
   const name = window.leContent?.name;
   if (!name) return;
-  try { await window.api.post('/api/layout/stop/' + encodeURIComponent(name)); } catch (e) { /* already empty */ }
+  await window.api.del('/api/canvas/' + encodeURIComponent(name) + '/extension');
   await loadContentSection(name);
 }
 
@@ -1914,266 +1883,53 @@ async function contentRotationSettings() {
   window.leContent.enabled = enabled;
 }
 
-// Toggle inline parameter editing for a content item (i = list index, or 0 for the single content).
-async function contentToggleParams(i) {
-  const host = document.getElementById('le-params-' + i);
-  if (!host) return;
-  if (host.dataset.open === '1') { host.innerHTML = ''; host.dataset.open = '0'; return; }
-  // Only one params panel open at a time.
-  document.querySelectorAll('#le-content .le-params').forEach(p => { p.innerHTML = ''; p.dataset.open = '0'; });
-  await leLoadSchemas(); // ensure the schema is available before building the form
+let settingsPanel = null; // settings of the extension the selected canvas shows, in place of the inspector
 
-  const s = window.leContent;
-  let ext, config = {};
-  try {
-    if (s.steps.length === 0) {
-      ext = s.single && s.single.extensionName;
-      const r = await window.api.get('/api/layout/content/' + encodeURIComponent(s.name));
-      config = (r.data && (r.data.currentParameters || r.data.configuration)) || {};
-    } else {
-      ext = s.steps[i].extension;
-      // Show this step on the display so edits preview live (it becomes the active step).
-      try { await window.api.post('/api/canvas/' + encodeURIComponent(s.name) + '/rotation/apply-step?index=' + i, {}); } catch (e) { /* ignore */ }
-      const r = await window.api.get('/api/canvas/' + encodeURIComponent(s.name) + '/rotation/step/' + i);
-      config = (r.data && r.data.config) || {};
-    }
-  } catch (e) { notifyError('Studio', e); }
-
-  host.dataset.ext = ext || '';
-  host.dataset.open = '1';
-
-  if (!ext) { host.innerHTML = '<p class="le-hint">No content on this item.</p>'; return; }
-
-  try {
-    host.innerHTML = leBuildParamForm(ext, config, i) +
-      `<div class="le-params-actions"><button class="btn btn-small btn-primary" data-action="le-params-save" data-index="${i}">Save</button>` +
-      `${setupPageLink(leSchemaFor(ext), s.name)}</div>`;
-  } catch (e) {
-    console.error('[studio] render params failed', e);
-    host.innerHTML = `<p class="le-hint">Couldn't render parameters inline. <a href="#" data-action="le-full-editor" data-name="${escapeHtml(s.name || '')}">Open full editor</a></p>`;
-    return;
+/**
+ * Puts an item of the content list on display and opens its settings: they are those of the extension that runs
+ * there, and the host keeps what is changed in the item. Single content is on display already.
+ */
+async function contentOpen(i) {
+  const { name, steps, activeIndex } = window.leContent;
+  await settingsPanel?.flush();
+  const running = layerEditor.contentMap[name];
+  if (steps.length && (i !== activeIndex || !running)) {
+    await window.api.post('/api/canvas/' + encodeURIComponent(name) + '/rotation/apply-step?index=' + i, {});
+    await loadContentSection(name);
   }
-
-  // Keep each slider's numeric readout in sync while dragging (renderField puts a "<id>-val"
-  // span in the label). Without this the number above the slider never moves.
-  host.querySelectorAll('input[type=range]').forEach(el => {
-    const span = document.getElementById(el.id + '-val');
-    if (span) el.addEventListener('input', () => { span.textContent = el.value; });
-  });
-  // Live-apply on change so edits react immediately on the display (no need to hunt for Save).
-  host.querySelectorAll('input, select').forEach(el => {
-    el.addEventListener('change', () => leApplyParams(i, false));
-  });
+  if (STREAM_ICONS[steps[i]?.type]) leCloseSettings();
+  else await leOpenSettings(name);
 }
 
-function leBuildParamForm(ext, config, i) {
-  const e = leSchemaFor(ext);
-  if (!e || !e.parameters || !e.parameters.length) return '<p class="le-hint">No parameters.</p>';
-  let structured = 0;
-  const rows = e.parameters.map(p => {
-    const kind = (p.kind || '').toLowerCase();
-    if (kind === 'list' || kind === 'object') { structured++; return ''; }
-    const fid = 'lep_' + i + '_' + p.name;
-    const v = (config && (p.name in config)) ? config[p.name] : p.defaultValue;
-    return renderField(p, v, fid, '');
-  }).join('');
-  return rows + (structured ? '<p class="le-hint">Advanced list/table parameters: use the full Params editor.</p>' : '');
-}
-
-// Collect the inline form values and apply them (live, no reload) or save (reload to refresh labels).
-async function leApplyParams(i, reload) {
-  const host = document.getElementById('le-params-' + i);
-  const s = window.leContent;
-  const ext = host && host.dataset.ext;
-  const e = leSchemaFor(ext);
-  if (!e) return;
-  const config = {};
-  (e.parameters || []).forEach(p => {
-    const kind = (p.kind || '').toLowerCase();
-    if (kind === 'list' || kind === 'object') return;
-    const fid = 'lep_' + i + '_' + p.name;
-    if (!document.getElementById(fid) && leafKind(p) !== 'color') return;
-    config[p.name] = readFieldValue(p, fid);
-  });
+async function leOpenSettings(canvas) {
+  const host = document.getElementById('le-settings');
+  const panel = new SettingsPanel(host, canvas, leCloseSettings);
+  settingsPanel = panel;
   try {
-    if (s.steps.length === 0) {
-      await window.api.post('/api/layout/configure/' + encodeURIComponent(s.name), config);
-    } else {
-      await window.api.put('/api/canvas/' + encodeURIComponent(s.name) + '/rotation/step/' + i + '/config', config);
-    }
-    if (reload && typeof showMessage === 'function') showMessage('Saved', 'success');
-  } catch (e2) {
-    if (typeof showMessage === 'function') showMessage('Apply failed: ' + (e2.message || e2), 'error');
+    await panel.load();
+  } catch (error) {
+    if (settingsPanel === panel) leCloseSettings();
+    throw error;
   }
-  if (reload) await loadContentSection(s.name);
+  leShowSettings(true);
+  host.scrollIntoView({ block: 'nearest' }); // below the preview on a narrow screen
 }
 
-function contentSaveParams(i) { return leApplyParams(i, true); }
-
-// Open the FULL parameter editor (supports list/table params like HA Grid sensors, plus actions)
-// for a content item. The inline form only covers scalar params, so structured extensions need this.
-async function contentFullParams(i) {
-  const s = window.leContent;
-  if (!s || typeof editExtensionParameters !== 'function') return;
-  const name = s.name;
-  if ((s.steps || []).length === 0) {
-    // Single content: the live canvas extension IS this content, so edit it directly.
-    editExtensionParameters(name);
-    return;
-  }
-  // Rotation step: show it on the display first so the live canvas carries this step's extension +
-  // config, edit against the live canvas, then capture the result back into the step on close.
-  try { await window.api.post('/api/canvas/' + encodeURIComponent(name) + '/rotation/apply-step?index=' + i, {}); } catch (e) { /* ignore */ }
-  window.leFullParamStep = { name, index: i };
-  editExtensionParameters(name);
+function leCloseSettings() {
+  if (!settingsPanel) return;
+  settingsPanel.flush();
+  settingsPanel = null;
+  leShowSettings(false);
 }
 
-// After the full editor closes for a rotation step, persist the live canvas's current parameters
-// back into that step so the rotation keeps the edits (the full editor writes to the live canvas).
-export async function captureStepFromLiveCanvas(name, index) {
-  try {
-    await leLoadSchemas();
-    const r = await window.api.get('/api/layout/content/' + encodeURIComponent(name));
-    let cfg = (r.data && (r.data.currentParameters || r.data.configuration)) || {};
-    // Keep only real, editable parameters for this extension. Never write back runtime flags like
-    // IsRunning: re-applying a step with IsRunning=true makes the extension's Start() early-exit,
-    // leaving the canvas blank (same class as the old "saved layout loads blank" bug).
-    const ext = window.leContent?.steps?.[index]?.extension || '';
-    const schema = leSchemaFor(ext);
-    if (schema && schema.parameters && schema.parameters.length) {
-      const allowed = new Set(schema.parameters.map(p => p.name));
-      const filtered = {};
-      Object.keys(cfg).forEach(k => { if (allowed.has(k)) filtered[k] = cfg[k]; });
-      cfg = filtered;
-    } else {
-      delete cfg.IsRunning; delete cfg.isRunning;
-    }
-    if (cfg && Object.keys(cfg).length) {
-      await window.api.put('/api/canvas/' + encodeURIComponent(name) + '/rotation/step/' + index + '/config', cfg);
-    }
-  } catch (e) { /* ignore */ }
-  if (window.leContent && window.leContent.name === name) await loadContentSection(name);
+function leShowSettings(open) {
+  document.getElementById('le-settings').hidden = !open;
+  document.getElementById('le-inspector').hidden = open;
 }
 
-function ensureLayerEditorStyles() {
-  if (document.getElementById('layer-editor-styles')) return;
-  const css = `
-  .le-toolbar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:0 0 8px;}
-  .le-check{display:inline-flex;align-items:center;gap:6px;margin:0;padding:0;line-height:1;cursor:pointer;font-size:.78rem;color:#c8c8c8;background:none;border-radius:0;}
-  .le-check input[type=checkbox]{margin:0;width:15px;height:15px;min-width:15px;min-height:15px;flex:0 0 15px;accent-color:#7eb6ff;vertical-align:middle;}
-  .le-checks{display:flex;flex-wrap:wrap;align-items:center;gap:6px 16px;margin:8px 0 2px;}
-  .le-readout{margin-left:auto;font-size:.8rem;color:var(--text-muted,#aaa);font-variant-numeric:tabular-nums;}
-  .le-chips{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px;}
-  .le-chip{display:flex;flex-direction:column;align-items:flex-start;line-height:1.1;padding:4px 8px;border:1px solid #3a3a3a;border-radius:6px;background:#1d1d1f;color:#ddd;cursor:pointer;font-size:.78rem;}
-  .le-chip:hover{border-color:#5ab4ff;}
-  .le-chip.selected{border-color:#ffcc33;background:rgba(255,204,51,.15);color:#fff;}
-  .le-chip-sub{font-size:.66rem;color:var(--text-muted,#999);}
-  .le-selbar{display:flex;align-items:center;flex-wrap:wrap;gap:10px;min-height:34px;margin:0 0 10px;padding:6px 10px;border:1px solid #2e2e30;border-radius:8px;background:#161618;}
-  .le-hint{font-size:.8rem;color:var(--text-muted,#999);}
-  .le-sel-title{display:flex;flex-direction:column;line-height:1.1;}
-  .le-sel-title strong{color:#ffcc33;font-size:.9rem;}
-  .le-sel-ext{font-size:.68rem;color:var(--text-muted,#999);}
-  .le-sel-group{display:flex;align-items:center;gap:6px;padding-left:10px;border-left:1px solid #2e2e30;}
-  .le-sel-lbl{font-size:.74rem;color:var(--text-muted,#aaa);font-variant-numeric:tabular-nums;}
-  .le-sel-group input[type=range]{width:90px;}
-  .le-ico{width:24px;height:22px;border:1px solid #3a3a3a;border-radius:5px;background:#1d1d1f;color:#ddd;cursor:pointer;line-height:1;}
-  .le-ico:hover{border-color:#5ab4ff;}
-  .le-sel-actions{display:flex;gap:6px;margin-left:auto;}
-  .le-stage-wrap{display:flex;justify-content:center;width:100%;max-width:100%;overflow:hidden;}
-  .le-stage{position:relative;background:#111;background-image:linear-gradient(45deg,#1a1a1a 25%,transparent 25%),linear-gradient(-45deg,#1a1a1a 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#1a1a1a 75%),linear-gradient(-45deg,transparent 75%,#1a1a1a 75%);background-size:16px 16px;background-position:0 0,0 8px,8px -8px,-8px 0;border:1px solid #333;overflow:hidden;touch-action:none;user-select:none;}
-  .le-stream{position:absolute;inset:0;width:100%;height:100%;image-rendering:pixelated;pointer-events:none;}
-  .le-box{position:absolute;box-sizing:border-box;border:1px solid rgba(80,180,255,.9);background:rgba(80,180,255,.10);cursor:move;}
-  .le-box.locked{cursor:default;border-style:dashed;}
-  .le-overlap{position:absolute;background:repeating-linear-gradient(-45deg,rgba(224,85,85,.4) 0 3px,rgba(224,85,85,.12) 3px 6px);pointer-events:none;z-index:2;}
-  .le-overlap-hint{font-size:.74rem;color:#e88;margin:6px 0 0;}
-  .le-box.selected{border-color:#ffcc33;background:rgba(255,204,51,.14);box-shadow:0 0 0 1px rgba(255,204,51,.5);}
-  .le-box-label{position:absolute;top:1px;left:2px;z-index:3;font-size:9px;line-height:1.05;color:#fff;text-shadow:0 1px 2px #000;pointer-events:none;white-space:nowrap;}
-  .le-box-dims{color:#9fd;}
-  .le-h{position:absolute;width:9px;height:9px;background:#ffcc33;border:1px solid #6b5400;box-sizing:border-box;}
-  .le-h-nw{left:-5px;top:-5px;cursor:nwse-resize;} .le-h-ne{right:-5px;top:-5px;cursor:nesw-resize;}
-  .le-h-sw{left:-5px;bottom:-5px;cursor:nesw-resize;} .le-h-se{right:-5px;bottom:-5px;cursor:nwse-resize;}
-  .le-h-n{left:50%;top:-5px;transform:translateX(-50%);cursor:ns-resize;} .le-h-s{left:50%;bottom:-5px;transform:translateX(-50%);cursor:ns-resize;}
-  .le-h-e{right:-5px;top:50%;transform:translateY(-50%);cursor:ew-resize;} .le-h-w{left:-5px;top:50%;transform:translateY(-50%);cursor:ew-resize;}
-  .le-rot-note{font-size:.74rem;color:#ffcc33;}
-  .le-presets{display:flex;gap:4px;align-items:center;flex-wrap:wrap;}
-  .le-preset{font-size:.72rem;padding:3px 7px;border:1px solid #3a3a3a;border-radius:5px;background:#1d1d1f;color:#ddd;cursor:pointer;}
-  .le-preset:hover{border-color:#5ab4ff;}
-  #le-draw-btn.active{background:#06b6d4;color:#021;border-color:#06b6d4;}
-  .le-drawlayer{position:absolute;inset:0;z-index:2000;cursor:crosshair;touch-action:none;}
-  .le-drawbox{position:absolute;z-index:2001;box-sizing:border-box;border:2px dashed #06b6d4;background:rgba(6,182,212,.25);pointer-events:none;color:#cffafe;font-size:10px;display:flex;align-items:center;justify-content:center;text-shadow:0 1px 2px #000;}
-  .playlist-list{margin-top:6px;border:1px solid #2e2e30;border-radius:8px;max-height:220px;overflow-y:auto;background:rgba(0,0,0,.2);}
-  .playlist-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 10px;border-bottom:1px solid #2a2a2a;font-size:13px;}
-  .playlist-row:last-child{border-bottom:none;}
-  .playlist-name{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .playlist-actions{display:flex;gap:4px;flex-shrink:0;}
-  .playlist-actions .btn-icon{background:transparent;border:1px solid #444;color:inherit;border-radius:6px;width:26px;height:26px;cursor:pointer;line-height:1;}
-  .playlist-actions .btn-icon:hover:not(:disabled){background:rgba(255,255,255,.08);}
-  .playlist-actions .btn-icon:disabled{opacity:.3;cursor:default;}
-  .playlist-empty{padding:12px 10px;font-size:12px;color:#888;}
-  .le-step-detail{color:#7fb7ff;font-size:.82em;}
-  .le-studio{width:100%;overflow-anchor:none;}
-  .le-inspector{overflow-anchor:none;}
-  .le-studio-header{display:flex;align-items:center;gap:10px;margin-bottom:10px;}
-  .le-scene{font-size:.82rem;color:#7fb7ff;}
-  .le-studio-body{display:flex;gap:12px;align-items:stretch;}
-  .le-pane{flex:0 0 auto;background:#161618;border:1px solid #2e2e30;border-radius:8px;padding:8px;overflow:auto;max-height:72vh;}
-  .le-layers{width:200px;}
-  .le-inspector{width:330px;}
-  .le-center{flex:1 1 auto;display:flex;flex-direction:column;align-items:center;gap:8px;min-width:0;overflow:hidden;}
-  .le-pane-title{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:#888;margin-bottom:6px;}
-  .le-box.hidden{border-style:dashed;opacity:.45;}
-  .le-layer{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:6px 8px;border:1px solid #2a2a2a;border-radius:6px;margin-bottom:4px;cursor:pointer;}
-  .le-layer:hover{border-color:#5ab4ff;}
-  .le-layer.selected{border-color:#ffcc33;background:rgba(255,204,51,.12);}
-  .le-layer.is-hidden{opacity:.5;}
-  .le-layer-icon{width:18px;height:18px;flex-shrink:0;object-fit:contain;border-radius:3px;}
-  .le-eye{flex-shrink:0;width:22px;height:22px;border:1px solid #3a3a3a;border-radius:5px;background:#1d1d1f;color:#ddd;cursor:pointer;line-height:1;padding:0;}
-  .le-eye:hover{border-color:#5ab4ff;}
-  .le-align{display:flex;flex-wrap:wrap;align-items:center;gap:4px;margin-top:8px;}
-  .le-layer-main{display:flex;flex-direction:column;line-height:1.15;overflow:hidden;}
-  .le-layer-name{font-size:.82rem;color:#eee;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .le-layer-ext{font-size:.68rem;color:#999;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .le-layer-z{font-size:.66rem;color:#777;flex-shrink:0;}
-  .le-insp-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px;}
-  .le-insp-name{color:#ffcc33;font-size:1rem;}
-  .le-insp-actions{display:flex;gap:4px;}
-  .le-ico-danger:hover{border-color:#e05555;color:#e05555;}
-  .le-section{border-top:1px solid #2a2a2a;padding:8px 0;}
-  .le-section-title{font-size:.72rem;text-transform:uppercase;letter-spacing:.04em;color:#888;margin-bottom:6px;}
-  .le-grid4{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
-  .le-grid4 label{display:flex;align-items:center;gap:6px;font-size:.75rem;color:#aaa;}
-  .le-axis{flex:0 0 14px;text-align:center;color:#888;}
-  .le-grid4 input{flex:1 1 auto;width:100%;min-width:0;height:28px;box-sizing:border-box;padding:2px 6px;font-size:.8rem;}
-  .le-row{display:flex;align-items:center;gap:8px;margin:6px 0;}
-  .le-row select{width:auto;flex:1;min-width:0;height:28px;padding:2px 8px;font-size:.78rem;}
-  .le-row input[type=range]{flex:1;}
-  .le-content-row{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 0;}
-  .le-content-name{font-size:.85rem;color:#eee;}
-  .le-add-btn{margin-top:8px;width:100%;}
-  .le-add-row{display:flex;gap:6px;margin-top:8px;}
-  .le-add-row > button{flex:1;}
-  .le-rotate-head{display:flex;align-items:center;flex-wrap:wrap;gap:10px;margin-bottom:8px;font-size:.75rem;}
-  .le-rotate-head label{display:inline-flex;align-items:center;gap:5px;margin:0;}
-  .le-rotate-head input[type=number]{width:68px;height:24px;padding:0 4px 0 8px;box-sizing:border-box;}
-  .le-rotate-head input[type=checkbox]{margin:0;}
-  .le-rotate-head select{width:auto;font-size:.75rem;height:24px;padding:0 24px 0 8px;background-position:right 8px center;box-sizing:border-box;}
-  .le-params:not(:empty){border:1px solid #2a2a2a;border-radius:6px;padding:8px;margin:0 0 8px;background:rgba(0,0,0,.2);}
-  .le-params-actions{margin-top:8px;display:flex;justify-content:flex-end;}
-  .playlist-row.le-active{background:rgba(46,204,113,.14);}
-  .le-menu{position:relative;display:inline-block;}
-  .le-dropdown{position:absolute;top:100%;left:0;z-index:8000;margin-top:4px;min-width:210px;max-height:320px;overflow:auto;background:#161618;border:1px solid #3a3a3a;border-radius:8px;padding:6px;box-shadow:0 12px 32px rgba(0,0,0,.55);}
-  .le-dropdown-right{left:auto;right:0;}
-  .le-dropdown[hidden]{display:none;}
-  .le-dropdown > button{display:block;width:100%;text-align:left;background:transparent;border:0;color:#ddd;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:.82rem;}
-  .le-dropdown > button:hover{background:rgba(255,255,255,.08);}
-  .le-scene-row{display:flex;align-items:center;justify-content:space-between;gap:6px;}
-  .le-scene-load{flex:1;text-align:left;background:transparent;border:0;color:#ddd;padding:6px 8px;border-radius:6px;cursor:pointer;font-size:.82rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
-  .le-scene-load:hover{background:rgba(255,255,255,.08);}
-  .le-scene-acts{display:flex;gap:2px;flex-shrink:0;}
-  @media (max-width:900px){ .le-studio-body{flex-direction:column;} .le-pane{width:auto;max-height:none;} }
-  `;
-  const el = document.createElement('style');
-  el.id = 'layer-editor-styles';
-  el.textContent = css;
-  document.head.appendChild(el);
+/** The open settings follow what the canvas shows now. */
+function leFollowContent(contentMap) {
+  const content = settingsPanel && contentMap[settingsPanel.canvas];
+  if (content) settingsPanel.refresh(content.extensionName).catch(() => { /* the next poll tries again */ });
+  else leCloseSettings();
 }

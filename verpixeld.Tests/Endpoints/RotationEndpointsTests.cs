@@ -22,7 +22,7 @@ public class RotationEndpointsTests(HostFixture host)
     private async Task Canvas(string name)
     {
         await host.PostJson("/api/canvas/create", new { name, x = 0, y = 0, width = 64, height = 32, zOrder = 50 });
-        for (var i = 0; i < 2; i++) await host.PostJson($"/api/canvas/{name}/rotation/add-extension", new { extension = "Nothing" });
+        for (var i = 0; i < 2; i++) await host.PostJson($"/api/canvas/{name}/rotation/add-extension", new { extension = "Settings Sample" });
         await host.PostJson($"/api/canvas/{name}/rotation/settings", new { enabled = true, intervalSeconds = 2, transition = "Instant", loop = true });
     }
 

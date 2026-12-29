@@ -1,22 +1,27 @@
+using System.Text.Json;
+using CanvasManagement.Interfaces;
 using verpixeld.Layout;
 
 namespace verpixeld.Interfaces;
 
 /// <summary>
-///     Manages content (extensions, static content) on named canvases
+///     Runs the extensions on the canvases.
 /// </summary>
 public interface ICanvasContentManager
 {
-    /// <summary>
-    ///     Gets the number of canvases with active content
-    /// </summary>
-    int ActiveContentCount { get; }
+    /// <summary>Settings of the extension on a canvas were changed, by hand, by a preset or by an action.</summary>
+    event Action<CanvasContent>? SettingsChanged;
 
     /// <summary>
-    ///     Assigns a dynamic extension to a specific canvas
+    ///     Starts an extension on a canvas in place of what runs there.
     /// </summary>
+    /// <param name="settings">Saved settings; what the extension does not know (any more) is left out.</param>
     CanvasContent AssignExtension(string canvasName, string extensionDisplayName,
-        Dictionary<string, object>? config = null, bool rotating = false);
+        IReadOnlyDictionary<string, JsonElement>? settings = null, bool rotating = false);
+
+    /// <summary>An extension by its display name.</summary>
+    /// <exception cref="InvalidOperationException">There is none.</exception>
+    ExtensionTypeInfo FindExtension(string displayName);
 
     /// <summary>
     ///     Resizes/repositions a canvas, rebuilding any hosted extension at the new dimensions while
@@ -40,7 +45,7 @@ public interface ICanvasContentManager
     void StopAllContent();
 
     /// <summary>
-    ///     Gets content info for a canvas
+    ///     What runs on a canvas, or null
     /// </summary>
     CanvasContent? GetContent(string canvasName);
 
@@ -49,23 +54,15 @@ public interface ICanvasContentManager
     /// </summary>
     IEnumerable<CanvasContent> GetAllContents();
 
-    /// <summary>
-    ///     Updates the configuration/parameters for content on a canvas
-    /// </summary>
-    void UpdateConfiguration(string canvasName, Dictionary<string, object> config);
+    /// <summary>Sets the named settings, or none of them (<see cref="ExtensionSettingsException" />).</summary>
+    CanvasContent ChangeSettings(string canvasName, IReadOnlyDictionary<string, JsonElement> settings);
 
-    /// <summary>
-    ///     Restarts content on a specific canvas
-    /// </summary>
-    void RestartContent(string canvasName);
+    /// <summary>Starts the extension on a canvas afresh, with every setting at its default.</summary>
+    CanvasContent ResetSettings(string canvasName);
 
-    /// <summary>
-    ///     Invokes a method on the extension running on a canvas
-    /// </summary>
-    object? InvokeMethod(string canvasName, string methodName, object[]? args = null);
+    /// <summary>Gives the extension on a canvas the look of one of its presets.</summary>
+    CanvasContent ApplyPreset(string canvasName, string presetId);
 
-    /// <summary>
-    ///     Gets available methods for the extension on a canvas
-    /// </summary>
-    IEnumerable<ExtensionMethodInfo> GetAvailableMethods(string canvasName);
+    /// <summary>Does something the extension on a canvas offers.</summary>
+    object? InvokeAction(string canvasName, string action, IReadOnlyList<JsonElement> arguments);
 }

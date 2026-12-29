@@ -84,6 +84,8 @@ public sealed class HostFixture : IAsyncLifetime
 
     public async Task<JsonElement> PutJson(string url, object body) => await Read(await Client.PutAsJsonAsync(url, body));
 
+    public async Task<JsonElement> PatchJson(string url, object body) => await Read(await Client.PatchAsJsonAsync(url, body));
+
     public async Task<JsonElement> Delete(string url) => await Read(await Client.DeleteAsync(url));
 
     private static async Task<JsonElement> Read(HttpResponseMessage response)

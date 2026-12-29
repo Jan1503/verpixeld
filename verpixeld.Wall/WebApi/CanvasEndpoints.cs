@@ -501,13 +501,8 @@ public static class CanvasEndpoints
                 else copy.Show();
 
                 var content = contentManager.GetContent(canvasName);
-                if (content is { ContentType: ContentType.DynamicExtension, ExtensionDisplayName: not null })
-                {
-                    var cfg = content.Configuration.Count > 0
-                        ? new Dictionary<string, object>(content.Configuration)
-                        : null;
-                    contentManager.AssignExtension(name, content.ExtensionDisplayName, cfg);
-                }
+                if (content != null)
+                    contentManager.AssignExtension(name, content.ExtensionDisplayName, content.Settings.Chosen);
 
                 var rot = rotationService.GetConfig(canvasName);
                 if (rot.Steps.Count > 0)

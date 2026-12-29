@@ -1,7 +1,7 @@
 using System.Text.Json;
 using CanvasManagement;
-using verpixeld.Configuration;
 using verpixeld.Interfaces;
+using verpixeld.Configuration;
 using verpixeld.Layout;
 using verpixeld.MediaPlayer;
 using Timer = System.Timers.Timer;
@@ -39,6 +39,7 @@ public class CanvasRotationService
         _log = loggers.CreateLogger<CanvasRotationService>();
         _cm = cm;
         _content = content;
+        _content.SettingsChanged += KeepSettings;
         _video = new CanvasVideoService(cm, vap1, _loggers.CreateLogger<CanvasVideoService>());
         Load();
     }
@@ -121,7 +122,7 @@ public class CanvasRotationService
     public bool AddCurrentAsStep(string canvas)
     {
         var current = _content.GetContent(canvas);
-        if (current?.ExtensionDisplayName == null) return false;
+        if (current == null) return false;
 
         lock (_lock)
         {
@@ -129,9 +130,7 @@ public class CanvasRotationService
             cfg.Steps.Add(new RotationStep
             {
                 Extension = current.ExtensionDisplayName,
-                Config = current.Configuration.Count > 0
-                    ? new Dictionary<string, object>(current.Configuration)
-                    : null
+                Config = current.Settings.Chosen
             });
             Save();
             return true;
@@ -156,22 +155,13 @@ public class CanvasRotationService
         }
     }
 
-    public RotationStep? GetStep(string canvas, int index)
-    {
-        lock (_lock)
-        {
-            if (_configs.TryGetValue(canvas, out var c) && index >= 0 && index < c.Steps.Count) return c.Steps[index];
-            return null;
-        }
-    }
-
     /// <summary>Adds a content item (extension + optional config) to the canvas's list.</summary>
-    public void AddStep(string canvas, string extension, Dictionary<string, object>? config)
+    public void AddStep(string canvas, string extension, Dictionary<string, JsonElement>? settings)
     {
         lock (_lock)
         {
             var cfg = GetOrCreate(canvas);
-            cfg.Steps.Add(new RotationStep { Extension = extension, Config = config });
+            cfg.Steps.Add(new RotationStep { Extension = extension, Config = settings });
             Save();
         }
     }
@@ -186,7 +176,7 @@ public class CanvasRotationService
             {
                 Type = "media",
                 Extension = "Media",
-                Config = new Dictionary<string, object> { ["file"] = file, ["loop"] = loop }
+                Config = Json(("file", file), ("loop", loop))
             });
             Save();
         }
@@ -198,48 +188,34 @@ public class CanvasRotationService
         lock (_lock)
         {
             var cfg = GetOrCreate(canvas);
-            var config = new Dictionary<string, object>();
-            if (!string.IsNullOrWhiteSpace(device)) config["device"] = device;
-            if (!string.IsNullOrWhiteSpace(effect)) config["effect"] = effect;
             cfg.Steps.Add(new RotationStep
             {
                 Type = "camera",
                 Extension = "Camera",
-                Config = config.Count > 0 ? config : null
+                Config = Json(("device", device), ("effect", effect))
             });
             Save();
         }
     }
 
+    private static Dictionary<string, JsonElement> Json(params (string Name, object? Value)[] values) =>
+        values.ToDictionary(v => v.Name, v => JsonSerializer.SerializeToElement(v.Value));
+
     /// <summary>
-    ///     Sets an item's config. If that item is currently displayed, push the new values into the
-    ///     running extension (same path as the live Params editor) instead of tearing it down and
-    ///     constructing a fresh instance — otherwise media extensions restart from the beginning
-    ///     every time the parameter page is saved or closed.
+    ///     What somebody changes on an item while it is on display belongs to the item, or it would be gone at the
+    ///     next turn.
     /// </summary>
-    public void SetStepConfig(string canvas, int index, Dictionary<string, object>? config)
+    private void KeepSettings(CanvasContent content)
     {
-        RotationStep? step = null;
-        var active = false;
         lock (_lock)
         {
-            if (!_configs.TryGetValue(canvas, out var c) || index < 0 || index >= c.Steps.Count) return;
-            c.Steps[index].Config = config;
+            var canvas = content.CanvasName;
+            if (_advancing.GetValueOrDefault(canvas)   // the item before is still fading out
+                || !_configs.TryGetValue(canvas, out var cfg) || !_index.TryGetValue(canvas, out var index)
+                || cfg.Steps.ElementAtOrDefault(index) is not { Type: "extension" } step || step.Extension != content.ExtensionDisplayName) return;
+            step.Config = content.Settings.Chosen;
             Save();
-            step = c.Steps[index];
-            active = _index.TryGetValue(canvas, out var i) && i == index;
         }
-
-        if (!active || step == null) return;
-
-        var cfg = ConfigNormalizer.Normalize(config);
-        var existing = _content.GetContent(canvas);
-        var sameExtension = existing is { ContentType: ContentType.DynamicExtension, ExtensionDisplayName: { } name }
-                            && string.Equals(name, step.Extension, StringComparison.OrdinalIgnoreCase);
-        if (sameExtension && cfg != null)
-            _content.UpdateConfiguration(canvas, cfg);
-        else
-            _content.AssignExtension(canvas, step.Extension, cfg);
     }
 
     public void DuplicateStep(string canvas, int index)
@@ -252,8 +228,9 @@ public class CanvasRotationService
             {
                 Type = s.Type,
                 Extension = s.Extension,
-                Config = s.Config != null ? new Dictionary<string, object>(s.Config) : null
+                Config = s.Config != null ? new Dictionary<string, JsonElement>(s.Config) : null
             });
+            ShownMoved(canvas, shown => shown > index ? shown + 1 : shown);
             Save();
         }
     }
@@ -279,9 +256,7 @@ public class CanvasRotationService
             if (type is "media" or "camera")
                 return true;
 
-            var existing = _content.GetContent(canvas);
-            if (existing is { ContentType: ContentType.DynamicExtension, ExtensionDisplayName: { } name }
-                && string.Equals(name, step.Extension, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_content.GetContent(canvas)?.ExtensionDisplayName, step.Extension, StringComparison.OrdinalIgnoreCase))
                 return true;
         }
 
@@ -289,79 +264,37 @@ public class CanvasRotationService
         return true;
     }
 
-    /// <summary>Overwrites a step with the canvas's current content (capture edits made via the Params editor).</summary>
-    public bool UpdateStep(string canvas, int index)
-    {
-        var current = _content.GetContent(canvas);
-        if (current?.ExtensionDisplayName == null) return false;
-
-        lock (_lock)
-        {
-            if (!_configs.TryGetValue(canvas, out var cfg) || index < 0 || index >= cfg.Steps.Count) return false;
-            cfg.Steps[index] = new RotationStep
-            {
-                Extension = current.ExtensionDisplayName,
-                Config = current.Configuration.Count > 0
-                    ? new Dictionary<string, object>(current.Configuration)
-                    : null
-            };
-            Save();
-            return true;
-        }
-    }
-
+    /// <summary>Takes an item off the list; if it was on display, the one after it comes on.</summary>
     public async Task RemoveStepAsync(string canvas, int index)
     {
-        RotationStep? removed = null;
-        var wasActive = false;
-        var remaining = 0;
-        var nextIndex = -1;
+        int remaining;
         lock (_lock)
         {
-            if (!_configs.TryGetValue(canvas, out var cfg)) return;
-            if (index < 0 || index >= cfg.Steps.Count) return;
-            wasActive = _index.TryGetValue(canvas, out var active) && active == index;
-            removed = cfg.Steps[index];
+            if (!_configs.TryGetValue(canvas, out var cfg) || index < 0 || index >= cfg.Steps.Count) return;
             cfg.Steps.RemoveAt(index);
             remaining = cfg.Steps.Count;
             if (remaining == 0)
             {
-                _index[canvas] = -1;
                 cfg.Enabled = false;
                 StopInternal(canvas);
             }
-            else
-            {
-                var cur = _index.TryGetValue(canvas, out var i) ? i : 0;
-                if (cur > index) cur--;
-                else if (cur == index) cur = Math.Min(index, remaining - 1);
-                if (cur < 0 || cur >= remaining) cur = remaining - 1;
-                _index[canvas] = cur;
-                nextIndex = cur;
-            }
-
             Save();
+
+            var wasShown = _index.GetValueOrDefault(canvas, -1) == index;
+            ShownMoved(canvas, shown => shown == index ? -1 : shown > index ? shown - 1 : shown);
+            if (!wasShown && remaining > 0) return;
         }
 
-        var removedStream = removed != null &&
-                            (string.Equals(removed.Type, "media", StringComparison.OrdinalIgnoreCase) ||
-                             string.Equals(removed.Type, "camera", StringComparison.OrdinalIgnoreCase));
-
-        if (remaining == 0 || wasActive || removedStream)
+        _video.Stop(canvas);
+        StopCameraIfActive(canvas);
+        if (remaining > 0)
         {
-            _video.Stop(canvas);
-            StopCameraIfActive(canvas);
-            if (remaining == 0)
-            {
-                try { _content.StopContent(canvas); } catch { /* canvas may have no extension */ }
-                try { _cm.GetCanvasByName(canvas)?.Clear(); } catch { /* ignore */ }
-                _log.LogInformation("'{Canvas}' content cleared (last item removed)", canvas);
-                return;
-            }
-
-            if (nextIndex >= 0)
-                await ApplyStep(canvas, nextIndex);
+            await ApplyStep(canvas, Math.Min(index, remaining - 1));
+            return;
         }
+        _content.StopContent(canvas);
+        _cm.GetCanvasByName(canvas)?.Clear();
+        _log.LogInformation("'{Canvas}' content cleared (last item removed)", canvas);
     }
 
     public void MoveStep(string canvas, int index, int dir)
@@ -372,8 +305,15 @@ public class CanvasRotationService
             var j = index + dir;
             if (index < 0 || index >= cfg.Steps.Count || j < 0 || j >= cfg.Steps.Count) return;
             (cfg.Steps[index], cfg.Steps[j]) = (cfg.Steps[j], cfg.Steps[index]);
+            ShownMoved(canvas, shown => shown == index ? j : shown == j ? index : shown);
             Save();
         }
+    }
+
+    /// <summary>The item on display stays the one on display when its place in the list changes.</summary>
+    private void ShownMoved(string canvas, Func<int, int> move)
+    {
+        if (_index.TryGetValue(canvas, out var shown)) _index[canvas] = move(shown);
     }
 
     /// <summary>Updates interval/transition/loop (and optionally enables → starts; disables → stops).</summary>
@@ -679,13 +619,12 @@ public class CanvasRotationService
     /// <summary>Applies a step's content to a canvas: an extension, or server-side media playback.</summary>
     private async Task ApplyStepContent(string canvas, RotationStep step)
     {
-        var cfg = ConfigNormalizer.Normalize(step.Config);
         var type = (step.Type ?? "extension").ToLowerInvariant();
 
         if (type == "media")
         {
-            var file = cfg != null && cfg.TryGetValue("file", out var f) ? f?.ToString() : null;
-            var loop = !(cfg != null && cfg.TryGetValue("loop", out var l) && l is bool b && b == false);
+            var file = step.Text("file");
+            var loop = step.Config?.GetValueOrDefault("loop").ValueKind != JsonValueKind.False;
             if (string.IsNullOrWhiteSpace(file)) return;
 
             StopCameraIfActive(canvas);
@@ -710,8 +649,8 @@ public class CanvasRotationService
             var surface = _cm.GetCanvasByName(canvas);
             if (surface != null)
             {
-                var device = cfg != null && cfg.TryGetValue("device", out var dv) ? dv?.ToString() : null;
-                var effect = cfg != null && cfg.TryGetValue("effect", out var ef) ? ef?.ToString() : null;
+                var device = step.Text("device");
+                var effect = step.Text("effect");
                 LocalCamera.StopStream(); // ensure no other camera stream is running
                 if (LocalCamera.StartStreamOnCanvas(surface, device, effect)) _cameraCanvas = canvas;
             }
@@ -722,7 +661,7 @@ public class CanvasRotationService
         // Extension step — stop any video/camera this canvas was showing first.
         _video.Stop(canvas);
         StopCameraIfActive(canvas);
-        _content.AssignExtension(canvas, step.Extension, cfg, rotating: true);
+        _content.AssignExtension(canvas, step.Extension, step.Config, rotating: true);
     }
 
     private void StopCameraIfActive(string canvas)

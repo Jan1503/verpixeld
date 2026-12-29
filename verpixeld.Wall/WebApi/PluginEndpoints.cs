@@ -1,3 +1,4 @@
+using System.Text.Json;
 using CanvasManagement;
 using CanvasManagement.Interfaces;
 using verpixeld.Configuration;
@@ -36,12 +37,7 @@ public static class PluginEndpoints
         IFilterDiscovery filt)
     {
         var running = content.GetAllContents()
-            .Where(c => c.ContentType == ContentType.DynamicExtension &&
-                        !string.IsNullOrWhiteSpace(c.ExtensionDisplayName))
-            .Select(c => new RunningExt(
-                c.CanvasName,
-                c.ExtensionDisplayName!,
-                c.Configuration.Count > 0 ? new Dictionary<string, object>(c.Configuration) : null))
+            .Select(c => new RunningExt(c.CanvasName, c.ExtensionDisplayName, c.Settings.Chosen))
             .ToList();
 
         var filterSnap = new List<RunningFilter>();
@@ -74,7 +70,7 @@ public static class PluginEndpoints
         {
             try
             {
-                content.AssignExtension(item.Canvas, item.DisplayName, item.Config);
+                content.AssignExtension(item.Canvas, item.DisplayName, item.Settings);
                 restoredExt.Add($"{item.Canvas}: {item.DisplayName}");
             }
             catch (Exception ex)
@@ -120,6 +116,6 @@ public static class PluginEndpoints
         };
     }
 
-    private sealed record RunningExt(string Canvas, string DisplayName, Dictionary<string, object>? Config);
+    private sealed record RunningExt(string Canvas, string DisplayName, Dictionary<string, JsonElement> Settings);
     private sealed record RunningFilter(string TypeName, string Name, Dictionary<string, object> Parameters);
 }

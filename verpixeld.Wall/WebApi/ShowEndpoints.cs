@@ -1,4 +1,5 @@
 using System.Text.Json;
+using verpixeld.Layout;
 using verpixeld.Services;
 
 namespace verpixeld.WebApi;
@@ -7,11 +8,11 @@ namespace verpixeld.WebApi;
 public static class ShowEndpoints
 {
     /// <summary>One of <paramref name="Extension" />, <paramref name="Cameras" /> and <paramref name="Image" />.</summary>
-    /// <param name="Config">Parameters of the extension.</param>
+    /// <param name="Config">Settings of the extension.</param>
     /// <param name="Cameras">Addresses of one camera, the best first.</param>
     /// <param name="Seconds">How long; without it until it is ended.</param>
     public sealed record ShowRequest(
-        string? Extension, JsonElement? Config, string[]? Cameras, string? Image, string? Title, double? Seconds);
+        string? Extension, Dictionary<string, JsonElement>? Config, string[]? Cameras, string? Image, string? Title, double? Seconds);
 
     public static void MapShowEndpoints(this WebApplication app)
     {
@@ -28,12 +29,16 @@ public static class ShowEndpoints
                 var show = body switch
                 {
                     { Extension.Length: > 0 } => await shows.ExtensionAsync(body.Extension,
-                        ExtensionConfig.Read(body.Config), body.Title, duration),
+                        body.Config, body.Title, duration),
                     { Cameras.Length: > 0 } => await shows.CameraAsync(body.Cameras, body.Title, duration),
                     { Image.Length: > 0 } => await shows.ImageAsync(body.Image, body.Title, duration),
                     _ => throw new ArgumentException("extension, cameras or image is needed.")
                 };
                 return ApiResponse.Ok(new { show });
+            }
+            catch (ExtensionSettingsException ex)
+            {
+                return ApiResponse.Fail(ex.Message, ex.Errors);
             }
             catch (Exception ex)
             {

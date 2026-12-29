@@ -46,7 +46,7 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
     }
 
     /// <summary>Running extensions (display name, instance); set by the content manager.</summary>
-    public Func<IReadOnlyList<(string Name, object? Instance)>>? RunningExtensions { get; set; }
+    public Func<IReadOnlyList<(string Name, ICanvasExtension Extension)>>? RunningExtensions { get; set; }
 
     private string? _panelKey;
 
@@ -73,14 +73,13 @@ public sealed class ExtensionAudioMixer : IExtensionAudio, IDisposable
                         continue;
                     }
 
-                    var running = RunningExtensions?.Invoke() ?? Array.Empty<(string, object?)>();
+                    var running = RunningExtensions?.Invoke() ?? [];
                     // every extension that names what it plays (two cameras: "Garage · Front door"); the cover of the first
                     string? title = null, cover = null;
                     var titles = new List<string>();
-                    foreach (var (_, instance) in running)
+                    foreach (var (_, extension) in running)
                     {
-                        var inner = instance is DynamicExtension d ? d.Instance : instance;
-                        if (inner is ICanvasNowPlaying np && np.NowPlayingTitle is { } t && !string.IsNullOrWhiteSpace(t))
+                        if (extension is ICanvasNowPlaying np && np.NowPlayingTitle is { } t && !string.IsNullOrWhiteSpace(t))
                         {
                             if (!titles.Contains(t.Trim())) titles.Add(t.Trim());
                             cover ??= np.NowPlayingCover;

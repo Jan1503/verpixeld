@@ -1,0 +1,416 @@
+/* Settings of extensions and effects: fields, the settings panel and the pickers
+   (js/features/extension-management.js, js/features/extension-settings.js) */
+
+/* ── One field: name on the left, control on the right; texts below their name ── */
+
+.ext-field {
+  display: grid;
+  grid-template-columns: minmax(0, 2fr) minmax(0, 3fr);
+  align-items: center;
+  gap: 2px 10px;
+  min-height: 34px;
+  padding: 3px 0;
+  font-size: 0.85rem;
+}
+
+.ext-field-text {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.ext-field-name {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+}
+
+.ext-field-name label {
+  margin: 0;
+  color: var(--color-text-primary);
+  overflow-wrap: anywhere;
+}
+
+.ext-help {
+  flex: 0 0 16px;
+  height: 16px;
+  padding: 0;
+  border: 1px solid var(--color-border);
+  border-radius: 50%;
+  background: none;
+  color: var(--color-text-secondary);
+  font-size: 0.65rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.ext-help:hover,
+.ext-help[aria-expanded="true"] {
+  border-color: var(--color-accent);
+  color: var(--color-accent);
+}
+
+.ext-help-text {
+  grid-column: 1 / -1;
+  margin: 0 0 4px;
+  font-size: 0.75rem;
+  line-height: 1.4;
+  color: var(--color-text-secondary);
+}
+
+.ext-field-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ext-field-control :is(input[type="text"], input[type="number"], select) {
+  width: 100%;
+  min-width: 0;
+  height: 30px;
+  padding: 2px 8px;
+  font-size: 0.82rem;
+}
+
+.ext-field-control select {
+  padding-right: 26px;
+  background-position: right 8px center;
+}
+
+.ext-field-control input[type="range"] {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+}
+
+.ext-field-control input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: var(--color-accent);
+}
+
+.ext-field-control output {
+  flex: 0 0 auto;
+  min-width: 2.6em;
+  text-align: right;
+  font-size: 0.78rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-text-secondary);
+}
+
+.ext-field-value {
+  overflow-wrap: anywhere;
+  color: var(--color-text-secondary);
+}
+
+.ext-field-control .color-alpha-picker {
+  flex: 1;
+  flex-direction: row;
+  align-items: center;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.ext-field-control .color-alpha-picker input[type="color"] {
+  flex: 0 0 38px;
+  width: 38px;
+  height: 26px;
+  padding: 0;
+}
+
+.ext-field-control .alpha-slider-group {
+  flex: 1;
+  min-width: 0;
+}
+
+.ext-field-control .alpha-label {
+  display: none;
+}
+
+.ext-field-control .alpha-value {
+  min-width: 2.6em;
+  font-size: 0.78rem;
+  font-weight: normal;
+  color: var(--color-text-secondary);
+}
+
+.ext-error {
+  margin: 0 0 6px;
+  font-size: 0.78rem;
+  color: var(--color-danger);
+}
+
+.ext-empty {
+  margin: 0 0 8px;
+  font-size: 0.8rem;
+  color: var(--color-text-secondary);
+}
+
+/* ── The panel ── */
+
+.ext-panel {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ext-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.ext-panel-head h3 {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  font-size: 1rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ext-panel-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: 0 6px 8px 0;
+}
+
+.ext-panel-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding-top: 8px;
+  border-top: 1px solid var(--color-border);
+  font-size: 0.75rem;
+  color: var(--color-text-secondary);
+}
+
+.ext-block {
+  padding: 10px 0;
+}
+
+.ext-block + .ext-block {
+  border-top: 1px solid var(--color-border);
+}
+
+.ext-block > h4,
+.ext-block > summary {
+  margin: 0 0 6px;
+  font-size: 0.9rem;
+  font-weight: 600;
+  color: var(--color-text-primary);
+}
+
+.ext-block > summary {
+  display: flex;
+  justify-content: space-between;
+  margin: 0;
+  cursor: pointer;
+  list-style: none;
+}
+
+.ext-block > summary::-webkit-details-marker {
+  display: none;
+}
+
+.ext-block > summary::after,
+.ext-nav::after {
+  content: "›";
+  width: 1em;
+  text-align: center;
+  font-size: 1.1rem;
+  line-height: 1;
+  color: var(--color-text-secondary);
+  transition: transform var(--transition-fast);
+}
+
+.ext-block[open] > summary {
+  margin-bottom: 6px;
+}
+
+.ext-block[open] > summary::after {
+  transform: rotate(90deg);
+}
+
+.ext-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.ext-chip {
+  padding: 5px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.ext-chip:hover {
+  border-color: var(--color-accent);
+}
+
+.ext-chip[aria-pressed="true"] {
+  border-color: var(--color-accent);
+  background: var(--color-accent-light);
+  font-weight: 600;
+}
+
+.ext-chip kbd {
+  margin-left: 4px;
+  font-size: 0.68rem;
+  color: var(--color-text-secondary);
+}
+
+.ext-action {
+  margin-top: 6px;
+  font-size: 0.85rem;
+}
+
+.ext-action > summary {
+  cursor: pointer;
+}
+
+.ext-nav {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  min-height: 36px;
+  padding: 6px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  background: var(--color-bg-primary);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 0.85rem;
+  text-align: left;
+  cursor: pointer;
+}
+
+.ext-nav:hover {
+  border-color: var(--color-accent);
+}
+
+.ext-nav > span:first-child {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ext-nav-count {
+  color: var(--color-text-secondary);
+}
+
+.ext-items {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 0 0 10px;
+  padding: 0;
+  list-style: none;
+}
+
+.ext-items li {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+/* ── Pickers for entities, dashboards and places ── */
+
+.ha-entity-field {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.btn-tiny {
+  min-width: 0;
+  padding: 4px 8px;
+  font-size: 0.75rem;
+  line-height: 1.2;
+}
+
+.ha-pick-search {
+  width: 100%;
+  margin-bottom: 8px;
+}
+
+.ha-pick-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin: 0 0 8px;
+}
+
+.ha-pick-chip {
+  padding: 3px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-full);
+  background: var(--color-bg-primary);
+  color: var(--color-text-secondary);
+  font-size: 0.72rem;
+  text-transform: lowercase;
+  cursor: pointer;
+}
+
+.ha-pick-chip.active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-light);
+  color: var(--color-text-primary);
+}
+
+.ha-pick-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 50vh;
+  overflow: auto;
+}
+
+.ha-pick-item {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+  padding: 6px 8px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  background: var(--color-bg-secondary);
+  color: var(--color-text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ha-pick-item:hover {
+  border-color: var(--color-accent);
+}
+
+.ha-pick-name {
+  font-size: 0.9rem;
+}
+
+.ha-pick-meta {
+  font-family: var(--font-mono);
+  font-size: 0.72rem;
+  color: var(--color-text-secondary);
+}

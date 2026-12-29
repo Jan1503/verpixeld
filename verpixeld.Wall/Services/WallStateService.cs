@@ -20,7 +20,8 @@ public sealed record WallState(
     /// <param name="NightActive">It is night for that schedule.</param>
     public sealed record LightState(bool On, int Brightness, bool NightMode, bool NightActive);
 
-    public sealed record Content(string Canvas, string? Extension);
+    /// <param name="Settings">Goes up when a setting of the extension changes; read them under /api/canvas/{name}/extension.</param>
+    public sealed record Content(string Canvas, string Extension, int Settings);
 
     public sealed record Station(string Id, string Name);
 
@@ -64,7 +65,7 @@ public sealed class WallStateService(
             loader.CurrentLayoutName,
             contents.GetAllContents().Where(c => c.CanvasName != ShowService.CanvasName)
                 .OrderBy(c => c.CanvasName, StringComparer.Ordinal)
-                .Select(c => new WallState.Content(c.CanvasName, c.ExtensionDisplayName)).ToList(),
+                .Select(c => new WallState.Content(c.CanvasName, c.ExtensionDisplayName, c.Settings.Revision)).ToList(),
             shows.Current,
             Media() with { Shuffle = media.ShuffleMode, Repeat = media.RepeatMode, Queued = queue.Count, Announces = board.IsSelected },
             sleep.Until?.ToUniversalTime(),

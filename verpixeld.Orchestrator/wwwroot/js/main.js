@@ -22,6 +22,7 @@ import './features/canvas-effects.js';
 import './features/system-control.js';
 import './features/filter-management.js';
 import './features/extension-management.js';
+import './features/extension-settings.js';
 import './features/game-input.js';
 import './features/layout-management.js';
 import './features/camera-stream.js';

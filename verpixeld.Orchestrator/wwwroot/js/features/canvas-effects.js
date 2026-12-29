@@ -4,7 +4,7 @@
    ============================================================================ */
 
 import { api } from '../core/api.js';
-import { ensureExtStyles, readFieldValue, renderField } from './extension-management.js';
+import { readFieldValue, renderField } from './extension-management.js';
 import { dataAttrs, escapeHtml, notifyError, onReady, wire } from '../utils/helpers.js';
 
 let catalog = null;            // effects the host offers, alphabetical
@@ -30,7 +30,6 @@ export async function renderCanvasEffects(canvasName) {
   shown = canvasName;
   const host = document.getElementById('le-effects');
   if (!host) return;
-  ensureExtStyles(); // the settings fields are the extension editor's fields
   if (chains.has(canvasName)) paint(host, canvasName, chains.get(canvasName));
   else host.innerHTML = '<p class="le-hint">Loading effects…</p>';
   try {
@@ -79,7 +78,7 @@ function paint(host, canvas, effects) {
           <input type="range" min="0" max="100" value="${pct}"${dataAttrs({ input: 'le-fx-intensity', index: i })}>
           <span class="le-sel-lbl le-fx-pct">${pct}%</span>
         </div>
-        ${params.length ? `<div class="le-fx-params ext-group-body"${open ? '' : ' hidden'}>${fields}</div>` : ''}
+        ${params.length ? `<div class="le-fx-params"${open ? '' : ' hidden'}>${fields}</div>` : ''}
       </div>`;
   }).join('');
 
@@ -166,7 +165,5 @@ function sendParam(el) {
   const field = (schemaFor(fx?.filterType)?.parameters || []).find(p => p.name === el.dataset.param);
   if (!field) return;
   const value = readFieldValue(field, el.dataset.field);
-  const span = document.getElementById(el.dataset.field + '-val');
-  if (span && el.type === 'range') span.textContent = el.value;
   update(i, { [field.name]: value });
 }

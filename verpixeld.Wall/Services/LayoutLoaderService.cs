@@ -222,7 +222,7 @@ public class LayoutLoaderService : ILayoutLoaderService
             _contentManager.AssignExtension(
                 canvasName,
                 canvasConfig.ExtensionName,
-                NormalizeConfig(canvasConfig.Configuration)
+                canvasConfig.Configuration
             );
             _log.LogInformation("[{Source}] Assigned '{ExtensionName}' to '{CanvasName}'", source, canvasConfig.ExtensionName, canvasName);
         }
@@ -233,39 +233,6 @@ public class LayoutLoaderService : ILayoutLoaderService
             _rotationService?.ImportConfig(canvasName, canvasConfig.Rotation);
             _log.LogInformation("[{Source}] Restored rotation for '{CanvasName}' ({Count} steps)", source, canvasName, canvasConfig.Rotation.Steps.Count);
         }
-    }
-
-    /// <summary>
-    ///     Saved layouts round-trip through JSON, so dictionary values arrive as <see cref="JsonElement" />.
-    ///     Convert them to the CLR primitives the parameter binder expects (the same shapes the live API path
-    ///     produces); leave object/array kinds as raw JSON so the binder can deserialize structured parameters.
-    /// </summary>
-    private static Dictionary<string, object>? NormalizeConfig(Dictionary<string, object>? config)
-    {
-        if (config == null) return null;
-
-        var result = new Dictionary<string, object>(config.Count);
-        foreach (var (key, value) in config) result[key] = NormalizeValue(value);
-        return result;
-    }
-
-    private static object NormalizeValue(object value)
-    {
-        if (value is not JsonElement je) return value;
-
-        return je.ValueKind switch
-        {
-            JsonValueKind.String => je.GetString() ?? string.Empty,
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.Number => je.TryGetInt32(out var i)
-                ? i
-                : je.TryGetInt64(out var l)
-                    ? l
-                    : je.GetDouble(),
-            JsonValueKind.Object or JsonValueKind.Array => je.GetRawText(),
-            _ => je.ToString()
-        };
     }
 
     private int RestoreFilters(SavedLayout layout, string source)

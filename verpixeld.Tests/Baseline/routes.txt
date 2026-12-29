@@ -4,6 +4,8 @@ DELETE /api/alarms/{id}
 DELETE /api/announce
 DELETE /api/audio/bluetooth/device/{address}
 DELETE /api/canvas/{canvasName}/effects/{index:int}
+DELETE /api/canvas/{name}/extension
+DELETE /api/canvas/{name}/extension/settings
 DELETE /api/drawings
 DELETE /api/drawings/{id}
 DELETE /api/favorites/{id}
@@ -43,15 +45,13 @@ GET /api/canvas/display
 GET /api/canvas/stack
 GET /api/canvas/{canvasName}
 GET /api/canvas/{canvasName}/effects
+GET /api/canvas/{name}/extension
 GET /api/canvas/{name}/rotation
-GET /api/canvas/{name}/rotation/step/{index:int}
 GET /api/diag/cpu-profile
 GET /api/diagnostics/frames
 GET /api/draw/live/events
 GET /api/drawings
 GET /api/extensions/available
-GET /api/extensions/by-category
-GET /api/extensions/debug
 GET /api/favorites
 GET /api/favorites/auto-play
 GET /api/favorites/current
@@ -68,9 +68,7 @@ GET /api/homeassistant/status
 GET /api/image
 GET /api/layout/canvases
 GET /api/layout/content
-GET /api/layout/content/{canvasName}
 GET /api/layout/current
-GET /api/layout/methods/{canvasName}
 GET /api/layout/profiles
 GET /api/layout/saved
 GET /api/layout/saved/{layoutName}
@@ -134,6 +132,7 @@ GET /api/weather
 GET /api/youtube/status
 GET /extensions/{name}/{file}
 GET /test
+PATCH /api/canvas/{name}/extension/settings
 POST /api/ai/apply
 POST /api/ai/dismiss
 POST /api/ai/edit
@@ -171,6 +170,8 @@ POST /api/canvas/{canvasName}/move-down
 POST /api/canvas/{canvasName}/move-up
 POST /api/canvas/{canvasName}/remove
 POST /api/canvas/{canvasName}/send-to-back
+POST /api/canvas/{name}/extension/actions/{action}
+POST /api/canvas/{name}/extension/presets/{id}
 POST /api/canvas/{name}/rotation/add-camera
 POST /api/canvas/{name}/rotation/add-current
 POST /api/canvas/{name}/rotation/add-extension
@@ -183,7 +184,6 @@ POST /api/canvas/{name}/rotation/remove-step
 POST /api/canvas/{name}/rotation/settings
 POST /api/canvas/{name}/rotation/start
 POST /api/canvas/{name}/rotation/stop
-POST /api/canvas/{name}/rotation/update-step
 POST /api/draw/apply/{canvasName}
 POST /api/draw/live/clear/{canvasName}
 POST /api/draw/live/shape/{canvasName}
@@ -208,15 +208,10 @@ POST /api/homeassistant/toast
 POST /api/identify
 POST /api/image
 POST /api/layout/apply/{profileName}
-POST /api/layout/assign
-POST /api/layout/configure/{canvasName}
-POST /api/layout/invoke/{canvasName}
 POST /api/layout/load/{layoutName}
-POST /api/layout/restart/{canvasName}
 POST /api/layout/save
 POST /api/layout/saved/{layoutName}/clear-default
 POST /api/layout/saved/{layoutName}/set-default
-POST /api/layout/stop/{canvasName}
 POST /api/localcam/configure
 POST /api/localcam/start
 POST /api/localcam/stop
@@ -308,7 +303,7 @@ PUT /api/canvas/{canvasName}/rename
 PUT /api/canvas/{canvasName}/transparent
 PUT /api/canvas/{canvasName}/visible
 PUT /api/canvas/{canvasName}/zorder
-PUT /api/canvas/{name}/rotation/step/{index:int}/config
+PUT /api/canvas/{name}/extension
 PUT /api/favorites/{id}
 PUT /api/filters/{index:int}
 PUT /api/settings/app

@@ -169,87 +169,20 @@ public static class LayoutEndpoints
     {
         var layoutManager = app.Services.GetRequiredService<IDisplayLayoutManager>();
         var contentManager = app.Services.GetRequiredService<ICanvasContentManager>();
-        // Assign extension to canvas
-        app.MapPost("/api/layout/assign", async (HttpContext context) =>
-        {
-            try
-            {
-                using var reader = new StreamReader(context.Request.Body);
-                var body = await reader.ReadToEndAsync();
-                var jsonDoc = JsonDocument.Parse(body);
-
-                if (!jsonDoc.RootElement.TryGetProperty("canvasName", out var canvasNameElement) ||
-                    !jsonDoc.RootElement.TryGetProperty("extensionName", out var extensionNameElement))
-                    return Results.Json(new { success = false, error = "Missing canvasName or extensionName" });
-
-                var canvasName = canvasNameElement.GetString();
-                var extensionName = extensionNameElement.GetString();
-
-                if (string.IsNullOrEmpty(canvasName) || string.IsNullOrEmpty(extensionName))
-                    return Results.Json(new { success = false, error = "Invalid canvasName or extensionName" });
-
-                if (SystemOverlayCanvases.IsSystem(canvasName))
-                    return Results.Json(new { success = false, error = $"'{canvasName}' is a host overlay and cannot take content" });
-
-                Log.LogInformation("Assigning '{ExtensionName}' to canvas '{CanvasName}'", extensionName, canvasName);
-
-                var config = jsonDoc.RootElement.TryGetProperty("config", out var given) ? ExtensionConfig.Read(given) : null;
-
-                // Use content manager to assign extension
-                var content = contentManager!.AssignExtension(canvasName, extensionName, config);
-
-                return Results.Json(new
-                {
-                    success = true,
-                    data = new
-                    {
-                        canvasName = content.CanvasName,
-                        extensionName = content.ExtensionDisplayName,
-                        contentType = content.ContentType.ToString(),
-                        startedAt = content.StartedAt
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Log.LogError("Error assigning extension: {Message}", ex.Message);
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
-        // Stop content on canvas
-        app.MapPost("/api/layout/stop/{canvasName}", (string canvasName) =>
-        {
-            try
-            {
-                Log.LogInformation("Stopping content on canvas '{CanvasName}'", canvasName);
-                contentManager!.StopContent(canvasName);
-                return Results.Json(new { success = true, message = $"Content stopped on '{canvasName}'" });
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
         // Get all content (returns summary format expected by frontend)
         app.MapGet("/api/layout/content", () =>
         {
             try
             {
-                var contents = contentManager!.GetAllContents().ToList();
+                var contents = contentManager.GetAllContents().ToList();
                 var totalCanvases = layoutManager.CanvasCount;
 
-                // Map to serializable DTOs (ExtensionInstance contains non-serializable Type)
-                // Return in the format expected by the frontend: { contents: [...] }
+                // In the format expected by the frontend: { contents: [...] }
                 var contentList = contents.Select(c => new
                 {
                     canvasName = c.CanvasName,
-                    contentType = c.ContentType.ToString(),
                     extensionName = c.ExtensionDisplayName,
-                    uptime = c.Uptime,
-                    startedAt = c.StartedAt,
-                    configuration = c.Configuration
+                    startedAt = c.StartedAt
                 }).ToList();
 
                 var summary = new
@@ -268,185 +201,6 @@ public static class LayoutEndpoints
             }
         });
 
-        // Get content for specific canvas
-        app.MapGet("/api/layout/content/{canvasName}", (string canvasName) =>
-        {
-            try
-            {
-                var content = contentManager!.GetContent(canvasName);
-                if (content == null)
-                    return Results.Json(new { success = false, error = $"No content on canvas '{canvasName}'" });
-
-                // Get current parameters from extension instance
-                JsonElement? currentParams = null;
-                if (content.ExtensionInstance != null)
-                {
-                    var raw = new Dictionary<string, object>();
-                    var instance = ResolveExtensionInstance(content.ExtensionInstance);
-                    var props = instance.GetType().GetProperties()
-                        .Where(p => p.CanRead && p.CanWrite);
-
-                    foreach (var prop in props)
-                        try
-                        {
-                            var value = prop.GetValue(instance);
-                            if (value != null) raw[prop.Name] = value;
-                        }
-                        catch
-                        {
-                            // Ignore properties that throw
-                        }
-
-                    // Normalise via the shared options so colours become #AARRGGBB strings, enums become
-                    // names and nested lists/objects become plain JSON the GUI editor can render directly.
-                    currentParams = JsonSerializer.SerializeToElement(raw, ExtensionJson.Options);
-                }
-
-                return Results.Json(new
-                {
-                    success = true,
-                    data = new
-                    {
-                        canvasName = content.CanvasName,
-                        extensionName = content.ExtensionDisplayName,
-                        extensionTypeName = content.ExtensionInstance?.GetType().Name,
-                        contentType = content.ContentType.ToString(),
-                        startedAt = content.StartedAt,
-                        currentParameters = currentParams
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
-        // Configure extension parameters
-        app.MapPost("/api/layout/configure/{canvasName}", async (string canvasName, HttpContext context) =>
-        {
-            try
-            {
-                using var reader = new StreamReader(context.Request.Body);
-                var body = await reader.ReadToEndAsync();
-                var jsonDoc = JsonDocument.Parse(body);
-
-                var config = new Dictionary<string, object>();
-                foreach (var property in jsonDoc.RootElement.EnumerateObject())
-                {
-                    var value = property.Value.ValueKind switch
-                    {
-                        JsonValueKind.Number => property.Value.TryGetInt32(out var intVal)
-                            ? (object)intVal
-                            : property.Value.TryGetInt64(out var longVal)
-                                ? longVal
-                                : property.Value.GetDouble(),
-                        JsonValueKind.True => true,
-                        JsonValueKind.False => false,
-                        JsonValueKind.String => property.Value.GetString() ?? string.Empty,
-                        _ => property.Value.ToString()
-                    };
-
-                    // Convert camelCase to PascalCase
-                    var propName = char.ToUpper(property.Name[0]) + property.Name.Substring(1);
-                    config[propName] = value;
-                }
-
-                contentManager!.UpdateConfiguration(canvasName, config);
-
-                return Results.Json(new { success = true, message = "Configuration updated" });
-            }
-            catch (Exception ex)
-            {
-                Log.LogError("Error configuring canvas: {Message}", ex.Message);
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
-        // Restart extension on canvas
-        app.MapPost("/api/layout/restart/{canvasName}", (string canvasName) =>
-        {
-            try
-            {
-                Log.LogInformation("Restarting extension on canvas '{CanvasName}'", canvasName);
-                contentManager!.RestartContent(canvasName);
-                return Results.Json(new { success = true, message = $"Extension restarted on '{canvasName}'" });
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
-        // Invoke method on extension
-        app.MapPost("/api/layout/invoke/{canvasName}", async (string canvasName, HttpContext context) =>
-        {
-            try
-            {
-                using var reader = new StreamReader(context.Request.Body);
-                var body = await reader.ReadToEndAsync();
-                var jsonDoc = JsonDocument.Parse(body);
-
-                if (!jsonDoc.RootElement.TryGetProperty("methodName", out var methodNameElement))
-                    return Results.Json(new { success = false, error = "Missing methodName" });
-
-                var methodName = methodNameElement.GetString();
-                if (string.IsNullOrEmpty(methodName))
-                    return Results.Json(new { success = false, error = "Invalid methodName" });
-
-                // Extract parameters if present
-                object[]? parameters = null;
-                JsonElement paramsElement = default;
-                var hasParams = jsonDoc.RootElement.TryGetProperty("parameters", out paramsElement)
-                                || jsonDoc.RootElement.TryGetProperty("args", out paramsElement);
-                if (hasParams && paramsElement.ValueKind == JsonValueKind.Array)
-                    parameters = paramsElement.EnumerateArray()
-                        .Select(p => p.ValueKind switch
-                        {
-                            JsonValueKind.Number => p.TryGetInt32(out var intVal)
-                                ? (object)intVal
-                                : p.TryGetInt64(out var longVal)
-                                    ? longVal
-                                    : p.GetDouble(),
-                            JsonValueKind.True => true,
-                            JsonValueKind.False => false,
-                            JsonValueKind.String => p.GetString() ?? string.Empty,
-                            _ => p.ToString()
-                        })
-                        .ToArray();
-
-                var result = contentManager!.InvokeMethod(canvasName, methodName, parameters);
-
-                return Results.Json(new
-                {
-                    success = true,
-                    data = new
-                    {
-                        methodName,
-                        result = result?.ToString()
-                    }
-                });
-            }
-            catch (Exception ex)
-            {
-                Log.LogError("Error invoking method: {Message}", ex.Message);
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
-
-        // Get available methods for canvas extension
-        app.MapGet("/api/layout/methods/{canvasName}", (string canvasName) =>
-        {
-            try
-            {
-                var methods = contentManager!.GetAvailableMethods(canvasName);
-                return Results.Json(new { success = true, data = methods });
-            }
-            catch (Exception ex)
-            {
-                return Results.Json(new { success = false, error = ex.Message });
-            }
-        });
     }
 
     private static void MapSavedLayoutEndpoints(WebApplication app)
@@ -527,16 +281,16 @@ public static class LayoutEndpoints
                 };
 
                 // Get current content from content manager
-                var contents = contentManager!.GetAllContents();
+                var contents = contentManager.GetAllContents();
                 foreach (var content in contents)
                 {
                     // What is shown for a while is not part of the scene.
-                    if (content.ExtensionInstance == null || content.CanvasName == ShowService.CanvasName) continue;
+                    if (content.CanvasName == ShowService.CanvasName) continue;
 
                     var canvasConfig = new CanvasConfiguration
                     {
                         ExtensionName = content.ExtensionDisplayName,
-                        Configuration = new Dictionary<string, object>()
+                        Configuration = content.Settings.Read()
                     };
 
                     // Capture the live canvas geometry/stacking so multi-canvas layouts (e.g. a second
@@ -560,40 +314,6 @@ public static class LayoutEndpoints
                         canvasConfig.Hidden = liveCanvas.IsHidden;
                         canvasConfig.Filters = liveCanvas.Filters.Select(FilterFactory.Describe).ToList();
                     }
-
-                    // Extract current parameters from the REAL extension instance (the [ExtensionParameter]
-                    // properties live on the inner instance, not the dynamic wrapper). Only persist properties
-                    // explicitly marked as parameters — never runtime/interface state such as IsRunning, which
-                    // would re-arm to true on load and make Start() early-return (leaving a blank canvas).
-                    var instance = ResolveExtensionInstance(content.ExtensionInstance);
-                    var props = instance.GetType().GetProperties()
-                        .Where(p => p.CanRead && p.CanWrite &&
-                                    p.GetCustomAttributes(typeof(ExtensionParameterAttribute), false).Any());
-
-                    foreach (var prop in props)
-                        try
-                        {
-                            var value = prop.GetValue(instance);
-                            if (value == null) continue;
-
-                            if (IsSerializableValue(value))
-                            {
-                                canvasConfig.Configuration[prop.Name] = value;
-                            }
-                            else
-                            {
-                                // Structured / colour parameters: persist as a JSON element (hex colours,
-                                // enum names, nested lists) so they round-trip at a single encoding level.
-                                // Using Serialize (string) here would double-encode, e.g. colours come back as
-                                // "\"#AARRGGBB\"" and fail to parse on load.
-                                canvasConfig.Configuration[prop.Name] =
-                                    JsonSerializer.SerializeToElement(value, ExtensionJson.Options);
-                            }
-                        }
-                        catch
-                        {
-                            // Ignore properties that throw
-                        }
 
                     // Persist this canvas's content rotation (if any) with the layout so it restores on load.
                     var rotation = rotationService.GetConfig(content.CanvasName);
@@ -767,25 +487,5 @@ public static class LayoutEndpoints
                 return Results.Json(new { success = false, error = ex.Message });
             }
         });
-    }
-
-    /// <summary>
-    ///     Unwraps a dynamic-extension wrapper to its inner instance, where the [ExtensionParameter]
-    ///     properties actually live (the wrapper itself has none, which is why saved layouts came out empty).
-    /// </summary>
-    private static object ResolveExtensionInstance(object ext)
-    {
-        var inner = ext.GetType().GetProperty("Instance")?.GetValue(ext);
-        return inner ?? ext;
-    }
-
-    private static bool IsSerializableValue(object value)
-    {
-        var type = value.GetType();
-        return type.IsPrimitive ||
-               type == typeof(string) ||
-               type == typeof(decimal) ||
-               type == typeof(DateTime) ||
-               type.IsEnum;
     }
 }

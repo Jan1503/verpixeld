@@ -63,9 +63,13 @@ public sealed class ShowService : IDisposable
     /// <summary>What is shown now, or null.</summary>
     public Show? Current => Volatile.Read(ref _current);
 
-    public Task<Show> ExtensionAsync(string extension, Dictionary<string, object>? config, string? title, TimeSpan? duration)
-        => PutAsync(new Show("extension", extension, title, End(duration)),
-            _ => _contents.AssignExtension(CanvasName, extension, config == null ? null : new Dictionary<string, object>(config)));
+    public Task<Show> ExtensionAsync(string extension, IReadOnlyDictionary<string, JsonElement>? settings, string? title, TimeSpan? duration)
+    {
+        var type = _contents.FindExtension(extension);
+        if (settings != null) ExtensionSettings.Check(type, settings);
+        return PutAsync(new Show("extension", type.DisplayName, title, End(duration)),
+            _ => _contents.AssignExtension(CanvasName, type.DisplayName, settings));
+    }
 
     /// <param name="urls">Ways to the same camera. The first one that gives a picture is used.</param>
     public Task<Show> CameraAsync(IReadOnlyList<string> urls, string? title, TimeSpan? duration)

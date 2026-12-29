@@ -85,8 +85,8 @@ public class CanvasEffectEndpointsTests(HostFixture host)
             await host.PostJson($"/api/canvas/{Uri.EscapeDataString(copy)}/remove");
             copy = null;
 
-            // The scene needs content on Main to keep its canvas: a clock is enough.
-            await host.PostJson("/api/layout/assign", new { canvasName = "Main", extensionName = "Digital Clock" });
+            // The scene needs content on Main to keep its canvas: the sample is enough.
+            await host.PutJson("/api/canvas/Main/extension", new { extension = "Settings Sample" });
             Assert.True((await host.PostJson("/api/layout/save", new { name = scene, overrideGlobalBrightness = false })).Success());
 
             await host.PostJson("/api/layout/apply/fullscreen");
@@ -116,7 +116,7 @@ public class CanvasEffectEndpointsTests(HostFixture host)
         try
         {
             Assert.True((await host.PostJson("/api/filters/add", new { filterType = "VignetteFilter" })).Success());
-            await host.PostJson("/api/layout/assign", new { canvasName = "Main", extensionName = "Digital Clock" });
+            await host.PutJson("/api/canvas/Main/extension", new { extension = "Settings Sample" });
             Assert.True((await host.PostJson("/api/layout/save", new { name = scene, includeFilters = true })).Success());
 
             var saved = await host.GetJson($"/api/layout/saved/{Uri.EscapeDataString(scene)}");

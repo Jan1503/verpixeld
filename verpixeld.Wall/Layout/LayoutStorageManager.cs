@@ -102,31 +102,6 @@ public class LayoutStorageManager
             var json = File.ReadAllText(filePath);
             var layout = JsonSerializer.Deserialize<SavedLayout>(json, _jsonOptions);
 
-            if (layout != null)
-            {
-                // Convert JsonElement values in configurations to actual types
-                foreach (var canvas in layout.Canvases.Values)
-                    if (canvas.Configuration != null)
-                    {
-                        var convertedConfig = new Dictionary<string, object>();
-
-                        foreach (var (key, value) in canvas.Configuration)
-                            convertedConfig[key] = ConvertJsonElement(value);
-
-                        canvas.Configuration = convertedConfig;
-                    }
-
-                // Convert filter parameters
-                foreach (var filter in layout.Filters)
-                    if (filter.Parameters != null)
-                    {
-                        var convertedParams = new Dictionary<string, object>();
-                        foreach (var (key, value) in filter.Parameters)
-                            convertedParams[key] = ConvertJsonElement(value);
-                        filter.Parameters = convertedParams;
-                    }
-            }
-
             _log.LogInformation("Loaded layout '{LayoutName}'", layoutName);
             return layout;
         }
@@ -135,49 +110,6 @@ public class LayoutStorageManager
             _log.LogError("Error loading layout '{LayoutName}': {Message}", layoutName, ex.Message);
             return null;
         }
-    }
-
-    /// <summary>
-    ///     Converts a JsonElement to its actual type
-    /// </summary>
-    private static object ConvertJsonElement(object value)
-    {
-        if (value is not JsonElement jsonElement) return value; // Already converted or not a JsonElement
-
-        return jsonElement.ValueKind switch
-        {
-            JsonValueKind.Number => ConvertNumber(jsonElement),
-            JsonValueKind.True => true,
-            JsonValueKind.False => false,
-            JsonValueKind.String => jsonElement.GetString() ?? string.Empty,
-            JsonValueKind.Null => null!,
-            _ => value // Return as-is for arrays/objects
-        };
-    }
-
-    /// <summary>
-    ///     Converts a JSON number to the most appropriate numeric type
-    /// </summary>
-    private static object ConvertNumber(JsonElement jsonElement)
-    {
-        // Try int first
-        if (jsonElement.TryGetInt32(out var intVal)) return intVal;
-
-        // Try long
-        if (jsonElement.TryGetInt64(out var longVal)) return longVal;
-
-        // Get as double
-        var doubleVal = jsonElement.GetDouble();
-
-        // Check if it's actually a whole number that fits in int32
-        if (doubleVal >= int.MinValue && doubleVal <= int.MaxValue && Math.Abs(doubleVal % 1) < double.Epsilon)
-            return (int)doubleVal;
-
-        // Check if it's a whole number that fits in int64
-        if (doubleVal >= long.MinValue && doubleVal <= long.MaxValue && Math.Abs(doubleVal % 1) < double.Epsilon)
-            return (long)doubleVal;
-
-        return doubleVal;
     }
 
     /// <summary>
@@ -286,30 +218,7 @@ public class LayoutStorageManager
                 var json = File.ReadAllText(file);
                 var layout = JsonSerializer.Deserialize<SavedLayout>(json, _jsonOptions);
 
-                if (layout != null && layout.IsDefault)
-                {
-                    // Convert JsonElement values
-                    foreach (var canvas in layout.Canvases.Values)
-                        if (canvas.Configuration != null)
-                        {
-                            var convertedConfig = new Dictionary<string, object>();
-                            foreach (var (key, value) in canvas.Configuration)
-                                convertedConfig[key] = ConvertJsonElement(value);
-                            canvas.Configuration = convertedConfig;
-                        }
-
-                    // Convert filter parameters
-                    foreach (var filter in layout.Filters)
-                        if (filter.Parameters != null)
-                        {
-                            var convertedParams = new Dictionary<string, object>();
-                            foreach (var (key, value) in filter.Parameters)
-                                convertedParams[key] = ConvertJsonElement(value);
-                            filter.Parameters = convertedParams;
-                        }
-
-                    return layout;
-                }
+                if (layout is { IsDefault: true }) return layout;
             }
             catch (Exception ex)
             {

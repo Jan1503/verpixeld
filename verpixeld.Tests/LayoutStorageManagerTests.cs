@@ -1,3 +1,4 @@
+using System.Text.Json;
 using verpixeld.Layout;
 
 namespace verpixeld.Tests;
@@ -28,7 +29,7 @@ public class LayoutStorageManagerTests : IDisposable
                 {
                     ExtensionName = "Clock",
                     Brightness = 0.8,
-                    Configuration = { ["speed"] = 12, ["fade"] = true }
+                    Configuration = { ["speed"] = JsonSerializer.SerializeToElement(12), ["fade"] = JsonSerializer.SerializeToElement(true) }
                 }
             }
         });
@@ -41,8 +42,8 @@ public class LayoutStorageManagerTests : IDisposable
         Assert.Equal("FullScreen", loaded.Profile);
         Assert.Equal(0.4, loaded.GlobalBrightness);
         Assert.Equal("Clock", loaded.Canvases["Main"].ExtensionName);
-        Assert.Equal(12, Convert.ToInt32(loaded.Canvases["Main"].Configuration["speed"]));
-        Assert.Equal(true, loaded.Canvases["Main"].Configuration["fade"]);
+        Assert.Equal(12, loaded.Canvases["Main"].Configuration["speed"].GetInt32());
+        Assert.True(loaded.Canvases["Main"].Configuration["fade"].GetBoolean());
         Assert.True(_storage.LayoutExists("Night"));
     }
 

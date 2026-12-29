@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace verpixeld.Layout;
@@ -19,7 +20,11 @@ public class RotationStep
 {
     public string Type { get; set; } = "extension";
     public string Extension { get; set; } = string.Empty;
-    public Dictionary<string, object>? Config { get; set; }
+    public Dictionary<string, JsonElement>? Config { get; set; }
+
+    /// <summary>A setting as text; null when there is none.</summary>
+    public string? Text(string name) =>
+        Config?.TryGetValue(name, out var value) == true && value.ToString() is { Length: > 0 } text ? text : null;
 }
 
 /// <summary>

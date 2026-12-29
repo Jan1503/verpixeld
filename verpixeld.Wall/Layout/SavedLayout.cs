@@ -1,3 +1,4 @@
+using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace verpixeld.Layout;
@@ -146,10 +147,10 @@ public class CanvasConfiguration
     public bool Hidden { get; set; }
 
     /// <summary>
-    ///     Extension parameters/settings
+    ///     Settings of the extension by the name of the parameter
     /// </summary>
     [JsonPropertyName("configuration")]
-    public Dictionary<string, object> Configuration { get; set; } = new();
+    public Dictionary<string, JsonElement> Configuration { get; set; } = new();
 
     /// <summary>
     ///     Optional per-canvas content rotation (cycles this canvas through several contents). Only present

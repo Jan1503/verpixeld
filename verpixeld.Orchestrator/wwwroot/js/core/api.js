@@ -6,6 +6,7 @@
      const result = await api.get('/api/media/status');
      const result = await api.post('/api/media/seek', { percent: 50 });
      const result = await api.put('/api/favorites/123', { name: 'New' });
+     const result = await api.patch('/api/canvas/Main/extension/settings', { FontSize: 12 });
      const result = await api.del('/api/media/music');
      const result = await api.postForm('/api/media/videos/upload', formData);
 
@@ -36,7 +37,7 @@ export const api = (() => {
     /**
      * Core request method.
      *
-     * @param {string} method - HTTP method (GET, POST, PUT, DELETE)
+     * @param {string} method - HTTP method (GET, POST, PUT, PATCH, DELETE)
      * @param {string} url - API path (e.g. '/api/media/status')
      * @param {Object} [options]
      * @param {*} [options.body] - Request body (object for JSON, FormData for uploads, or undefined)
@@ -89,6 +90,9 @@ export const api = (() => {
 
         /** PUT request with optional JSON body. */
         put: (url, body, opts) => request('PUT', url, { body, ...opts }),
+
+        /** PATCH request with JSON body. */
+        patch: (url, body, opts) => request('PATCH', url, { body, ...opts }),
 
         /** DELETE request. */
         del: (url, opts) => request('DELETE', url, opts),

@@ -1,5 +1,5 @@
 /* ============================================================================
-   GAME INPUT — Studio keyboard → extension Control methods
+   GAME INPUT — Studio keyboard → extension Control actions
    The LED wall has no keyboard; keys in this page invoke Flap/Jump/GoLeft/…
    on the selected (or first game) canvas. Category "Controls" only, so audio
    volume shortcuts never steal arrow keys from a game.
@@ -72,18 +72,12 @@ import { layerEditor } from './layer-editor.js';
       if (layerEditor.contentMap)
         Object.keys(layerEditor.contentMap).forEach(n => names.push(n));
     }
-    if (window.currentEditingExtension && window.currentEditingExtension.canvasName)
-      names.push(window.currentEditingExtension.canvasName);
     return [...new Set(names)];
   }
 
   function preferredCanvas() {
     if (typeof layerEditor !== 'undefined' && layerEditor.selected && (maps[layerEditor.selected] || []).length)
       return layerEditor.selected;
-    if (window.currentEditingExtension && window.currentEditingExtension.canvasName) {
-      const n = window.currentEditingExtension.canvasName;
-      if ((maps[n] || []).length) return n;
-    }
     for (const name of canvasNames())
       if ((maps[name] || []).length) return name;
     return null;
@@ -112,8 +106,8 @@ import { layerEditor } from './layer-editor.js';
       const next = {};
       await Promise.all(names.map(async name => {
         try {
-          const r = await api.get(`/api/layout/methods/${encodeURIComponent(name)}`);
-          next[name] = parseControls(r.data || []);
+          const r = await api.get(`/api/canvas/${encodeURIComponent(name)}/extension`);
+          next[name] = parseControls(r.data.extension.actions);
         } catch {
           next[name] = [];
         }
@@ -129,7 +123,7 @@ import { layerEditor } from './layer-editor.js';
     if (pending.has(id)) return;
     pending.add(id);
     try {
-      await api.post(`/api/layout/invoke/${encodeURIComponent(canvas)}`, { methodName, args: [] });
+      await api.post(`/api/canvas/${encodeURIComponent(canvas)}/extension/actions/${encodeURIComponent(methodName)}`);
     } catch (err) {
       console.warn('[game-input]', methodName, err.message || err);
     } finally {

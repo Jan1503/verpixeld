@@ -92,7 +92,7 @@ public sealed class GamePadService(PadInput pads, ICanvasContentManager content,
         {
             try
             {
-                content.InvokeMethod(_canvas, method);
+                content.InvokeAction(_canvas, method, []);
                 log.LogDebug("Player {Player} {Key} {Phase} → {Method}", player, padKey, down ? "down" : "up", method);
             }
             catch (Exception ex)
@@ -113,17 +113,7 @@ public sealed class GamePadService(PadInput pads, ICanvasContentManager content,
         _bindings = [];
         foreach (var c in content.GetAllContents().OrderBy(c => c.CanvasName, StringComparer.Ordinal))
         {
-            List<GamePadBindings.Binding> found;
-            try
-            {
-                found = GamePadBindings.FromMethods(content.GetAvailableMethods(c.CanvasName)
-                    .Select(m => (m.Name, (string?)m.Category, m.KeyboardShortcut)));
-            }
-            catch (Exception)
-            {
-                continue;
-            }
-
+            var found = GamePadBindings.FromMethods(c.Type.Methods.Select(m => (m.Name, (string?)m.Category, m.KeyboardShortcut)));
             if (found.Count == 0) continue;
             if (before != c.CanvasName) log.LogInformation("Controllers play {Canvas}", c.CanvasName);
             _canvas = c.CanvasName;
