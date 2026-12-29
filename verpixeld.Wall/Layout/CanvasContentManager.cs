@@ -87,6 +87,16 @@ public class CanvasContentManager(
         Change(canvasName, s => s.Apply(settings));
 
     /// <inheritdoc />
+    public CanvasContent RestartContent(string canvasName)
+    {
+        lock (_opLock)
+        {
+            var content = Running(canvasName);
+            return AssignExtension(canvasName, content.ExtensionDisplayName, content.Settings.Chosen);
+        }
+    }
+
+    /// <inheritdoc />
     public CanvasContent ResetSettings(string canvasName)
     {
         CanvasContent content;

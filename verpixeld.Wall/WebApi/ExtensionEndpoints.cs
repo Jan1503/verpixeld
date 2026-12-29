@@ -54,6 +54,9 @@ public static class ExtensionEndpoints
             return ApiResponse.Ok($"Nothing runs on '{name}' any more");
         }));
 
+        app.MapPost("/api/canvas/{name}/extension/restart", (string name) =>
+            Answer(() => ApiResponse.Ok(View(contents.RestartContent(name)))));
+
         app.MapPatch("/api/canvas/{name}/extension/settings", (string name, Dictionary<string, JsonElement> body) =>
             Answer(() => ApiResponse.Ok(Settings(contents.ChangeSettings(name, body)))));
 

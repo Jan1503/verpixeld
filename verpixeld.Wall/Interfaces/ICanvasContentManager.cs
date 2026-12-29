@@ -57,6 +57,9 @@ public interface ICanvasContentManager
     /// <summary>Sets the named settings, or none of them (<see cref="ExtensionSettingsException" />).</summary>
     CanvasContent ChangeSettings(string canvasName, IReadOnlyDictionary<string, JsonElement> settings);
 
+    /// <summary>Starts the extension on a canvas afresh, with the settings somebody chose.</summary>
+    CanvasContent RestartContent(string canvasName);
+
     /// <summary>Starts the extension on a canvas afresh, with every setting at its default.</summary>
     CanvasContent ResetSettings(string canvasName);
 

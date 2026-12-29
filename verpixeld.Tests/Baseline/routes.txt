@@ -172,6 +172,7 @@ POST /api/canvas/{canvasName}/remove
 POST /api/canvas/{canvasName}/send-to-back
 POST /api/canvas/{name}/extension/actions/{action}
 POST /api/canvas/{name}/extension/presets/{id}
+POST /api/canvas/{name}/extension/restart
 POST /api/canvas/{name}/rotation/add-camera
 POST /api/canvas/{name}/rotation/add-current
 POST /api/canvas/{name}/rotation/add-extension

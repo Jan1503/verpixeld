@@ -142,6 +142,10 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2026-12-29 — Restart an extension
+
+- `POST /api/canvas/{name}/extension/restart` starts what runs on a canvas afresh and keeps its settings. The touch panels use it: Regie needs p4-0.2.3 and the reTerminal its page of the same day, older ones still ask for addresses that are gone.
+
 ### 2026-12-29 — One way to all settings of an extension
 
 - **Studio**: what a canvas shows is listed below the preview. A click on an item opens its settings beside the preview: presets, actions and the settings in groups, lists as pages of their own. This replaces the gear, the four squares and the dialog. What a preset, an action or a remote control changes is shown at once, a value that is not possible says why next to its field, and **Reset** brings every default back. The Studio follows the light and dark theme.
@@ -956,6 +960,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/canvas/{name}/extension` | The extension on a canvas: description, parameters, presets, actions and `settings`, the values now |
 | `PUT` / `DELETE` | `/api/canvas/{name}/extension` | Put an extension on a canvas: `{extension, settings}` (`settings` optional) / take it away |
 | `PATCH` | `/api/canvas/{name}/extension/settings` | Change only the parameters named, e.g. `{"ShowSeconds": false}`. If one is not possible, none is changed and `detail` says why for each |
+| `POST` | `/api/canvas/{name}/extension/restart` | Start the extension afresh with its settings |
 | `DELETE` | `/api/canvas/{name}/extension/settings` | Bring every setting back to its default |
 | `POST` | `/api/canvas/{name}/extension/presets/{id}` | Give the extension the look of a preset |
 | `POST` | `/api/canvas/{name}/extension/actions/{action}` | Do something the extension offers: `{arguments: [...]}`, optional |

@@ -68,6 +68,19 @@ public class ExtensionEndpointsTests(HostFixture host) : IAsyncLifetime
     }
 
     [Fact]
+    public async Task A_restart_keeps_the_settings()
+    {
+        await Ok(host.PatchJson(Main + "/settings", new { Speed = 4 }));
+        var before = (await Ok(host.GetJson(Main))).GetProperty("startedAt").GetDateTime();
+
+        var after = await Ok(host.PostJson(Main + "/restart"));
+
+        Assert.True(after.GetProperty("startedAt").GetDateTime() > before);
+        Assert.Equal(4, after.GetProperty("settings").GetProperty("Speed").GetInt32());
+        await Refused(host.PostJson("/api/canvas/Nowhere/extension/restart"));
+    }
+
+    [Fact]
     public async Task Reset_brings_every_default_back()
     {
         await Ok(host.PatchJson(Main + "/settings", new { Speed = 4, ShowSeconds = false }));

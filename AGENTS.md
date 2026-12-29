@@ -9,7 +9,12 @@ pixplane/            BGRA → bit-plane UDP (256×128 datagrams), RGB UDP for ve
 pixtone/             48 kHz stereo and panel data → UDP for the audio panels
 verpixeld-panel/     RP2350 + W6300 firmware
 verpixeld-receiver/  C++ receiver for a Pi with a HUB75 wall (picture, sound as a PixTone board, USB camera as MJPEG)
+regie-panel/         ESP32-P4 touch panel (C), uses this host's API
+verpixeld-audio/     audio panels; linux/ is the reTerminal page, uses this host's API
+verpixeld-homeassistant/  integration, uses this host's API
 ```
+
+Before an address or a field of an answer goes away or changes, search all of these for it (`git grep`): a panel builds some paths from parts, so search for `/api/` and read, not only for the whole address. They change together with the host.
 
 Projects in this repo:
 
