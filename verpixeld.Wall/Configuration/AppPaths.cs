@@ -43,6 +43,9 @@ public static class AppPaths
     public static readonly string LayoutsDir = Path.Combine(DataDir, "Layouts");
     public static readonly string SchedulesDir = Path.Combine(DataDir, "Schedules");
 
+    /// <summary>What extensions keep themselves, such as an ant colony. Made when the first one saves something.</summary>
+    public static readonly string ExtensionDataDir = Path.Combine(DataDir, "Extensions");
+
     public static string ExtensionsDir => WallScope.Install.Extensions;
     public static string FiltersDir => WallScope.Install.Filters;
     public static string FontsDir => WallScope.Install.Fonts;

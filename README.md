@@ -54,7 +54,7 @@ Whether you want to show the time, display weather information, run animations, 
 - 🖼️ **Image & Video Upload** — Upload photos or stream video clips from any device to the display
 - 🏠 **Home Assistant Integration** — Live tiles (sensor, grid, graph, energy, weather, now-playing, climate, waste, departures), **whole dashboards made in Home Assistant**, configurable wall toasts, and the wall itself as an MQTT device (notify, layout, brightness, night mode)
 - 🧲 **Live Layer Editor** — Drag, resize, duplicate, lock, nudge and undo canvases over the live preview; per-canvas brightness, opacity, and overlap hatching
-- 🕒 **Rich Clocks & Extensions** — Flexible Digital Clock (12/24h, BDF/seven-segment, glow, colour cycle) plus many extensions: games (Pac-Man, Snake, Pong, Tetris, Pixel Plumber, Street Crosser, Rainbow Breakout, Bubble Pop, Bomber Maze, Fruit Fall, Space Invaders, Dino, Flappy Bird), Weather, News Ticker, Now Playing, Falling Sand, and more
+- 🕒 **Rich Clocks & Extensions** — Flexible Digital Clock (12/24h, BDF/seven-segment, glow, colour cycle) plus many extensions: games (Pac-Man, Snake, Pong, Tetris, Pixel Plumber, Street Crosser, Rainbow Breakout, Bubble Pop, Bomber Maze, Fruit Fall, Space Invaders, Dino, Flappy Bird, Neon Pinball, Neon Riders, Marchers), Weather, News Ticker, Now Playing, Falling Sand, and more
 - 🎮 **Play games from Studio** — The wall has no keyboard. Keys in the browser invoke **Controls** methods (`KeyboardShortcut`) on the selected game canvas; AutoPilot stops on the first key
 - 🤖 **AI Art Generation** — Generate images with Azure OpenAI or OpenAI, with image-to-image stylization, gallery storage, and scheduled auto-generation
 - 🎙️ **Voice Assistant** — Hands-free voice commands with wake word detection, fast-path instant execution, intent classification, spoken responses with audio ducking, via Azure Speech + OpenAI
@@ -141,6 +141,12 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 ## What's new
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
+
+### 2026-12-31 — Twelve new extensions
+
+- **New**: Black Hole, City at Night, Train Ride, Ink in Water, Growing Patterns, Demoscene, Ant Farm, Aircraft Radar, Marble Clock, Neon Pinball, Neon Riders and Marchers. The [README of CanvasManagement](https://github.com/Jan1503/CanvasManagement#whats-new) shows them.
+- Extensions can keep data over a restart: the ant colony goes on where it was. The files are in `Data/Walls/<id>/Data/Extensions`.
+- Extensions can follow the music an audio panel plays: Ink in Water does.
 
 ### 2026-12-29 — Restart an extension
 

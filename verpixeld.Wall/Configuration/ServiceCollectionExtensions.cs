@@ -64,6 +64,9 @@ public static class ServiceCollectionExtensions
             Console.WriteLine("[INIT] Creating CanvasManager...");
             var cm = new CanvasManager(runtime.Width, runtime.Height);
             cm.TargetFps = runtime.App.TargetFps;
+            cm.UseExtensionStore(new ExtensionFileStore(AppPaths.ExtensionDataDir));
+            var board = sp.GetRequiredService<PixToneOutputService>();
+            cm.UseSpectrum(() => board.LatestBands);
             return cm;
         });
 
