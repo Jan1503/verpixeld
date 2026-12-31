@@ -295,6 +295,7 @@ public static class ServiceCollectionExtensions
         services.AddSingleton<HealthMonitoringService>();
         services.AddSingleton<FrameBudgetMonitor>();
         services.AddHostedService(sp => sp.GetRequiredService<FrameBudgetMonitor>());
+        services.AddHostedService<PanelFollower>();
         services.AddSingleton<PadInput>();
         services.AddHostedService<GamePadService>();
         services.AddSingleton<PulseAudioEventService>();

@@ -85,6 +85,41 @@ public class NetworkPanelSettingsTests
     }
 }
 
+public class PanelFollowerTests
+{
+    private static NetworkPanelTarget Saved(string id, string host, int x) => new() { PanelId = id, Host = host, Name = id, X = x };
+    private static PixPlane.PanelAnnouncement At(string id, string host) => new() { Id = id, Host = host };
+
+    private static string[] After(List<NetworkPanelTarget> panels, params PixPlane.PanelAnnouncement[] found)
+    {
+        verpixeld.Services.PanelFollower.Follow(panels, found);
+        Assert.Equal(panels.Count, new NetworkOptions { Panels = panels }.StreamTargets().Count);   // none got lost
+        return panels.Select(p => $"{p.PanelId} {p.X} {p.Host}").ToArray();
+    }
+
+    [Fact]
+    public void A_panel_with_a_new_address_keeps_its_place() =>
+        Assert.Equal(["a 0 10.0.0.9", "b 256 10.0.0.2"],
+            After([Saved("a", "10.0.0.1", 0), Saved("b", "10.0.0.2", 256)], At("A", "10.0.0.9"), At("c", "10.0.0.7")));
+
+    [Fact]
+    public void Panels_can_swap_their_addresses() =>
+        Assert.Equal(["a 0 10.0.0.2", "b 256 10.0.0.1"],
+            After([Saved("a", "10.0.0.1", 0), Saved("b", "10.0.0.2", 256)], At("a", "10.0.0.2"), At("b", "10.0.0.1")));
+
+    [Fact]
+    public void A_panel_that_is_off_keeps_its_place_when_others_take_its_address() =>
+        Assert.Equal(["a 0 10.0.0.2", "b 256 10.0.0.3", "c 512 10.0.0.1"],
+            After([Saved("a", "10.0.0.1", 0), Saved("b", "10.0.0.2", 256), Saved("c", "10.0.0.3", 512)], At("a", "10.0.0.2"), At("b", "10.0.0.3")));
+
+    [Fact]
+    public void Nothing_moves_when_nobody_was_found()
+    {
+        List<NetworkPanelTarget> panels = [Saved("a", "10.0.0.1", 0), new() { Host = "10.0.0.2" }];
+        Assert.Empty(verpixeld.Services.PanelFollower.Follow(panels, [At("", "10.0.0.5")]));
+    }
+}
+
 public class PanelSearchTests
 {
     private static IReadOnlyList<string> Prefixes(string[] near, params (string Address, string Mask)[] own) =>

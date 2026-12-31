@@ -26,8 +26,15 @@ const hostKey = host => String(host || '').trim().toLowerCase();
 const widthOf = p => p.width > 0 ? p.width : 256;
 const heightOf = p => p.height > 0 ? p.height : 128;
 const nameOf = p => p.name || p.host;
-const isMine = p => (panels || []).some(m =>
-  hostKey(m.host) === hostKey(p.host) || (!!p.id && hostKey(m.panelId) === hostKey(p.id)));
+// The chip id counts more than the address: that one may have changed.
+const mineOf = p => (panels || []).find(m => !!p.id && hostKey(m.panelId) === hostKey(p.id)) ||
+  (panels || []).find(m => hostKey(m.host) === hostKey(p.host));
+const isMine = p => !!mineOf(p);
+/** The address a panel of this wall is saved with, when it answers at another one now. */
+const oldAddress = p => {
+  const mine = mineOf(p);
+  return mine && hostKey(mine.host) !== hostKey(p.host) ? mine.host : '';
+};
 
 /** Takes over the list as the server knows it. */
 export function showPanels(list) {
@@ -45,6 +52,18 @@ export function showOnline(stats) {
   online.clear();
   for (const p of stats) online.set(hostKey(p.host), p.online ?? null);
   updateOnline();
+  // The wall followed a panel to a new address; the old one must not go back to it with the next change.
+  if (panels && !drag && !saving && stats.some(p => !panels.some(m => hostKey(m.host) === hostKey(p.host)))) reload();
+}
+
+async function reload() {
+  const mine = ticket;
+  try {
+    const { data } = await api.get('/api/settings/network');
+    if (mine === ticket && !saving) showPanels(data.panels);
+  } catch {
+    // the next look at the live numbers tries again
+  }
 }
 
 // ---- saving ------------------------------------------------------------------------------------
@@ -273,6 +292,20 @@ async function identify(host, wall) {
   }
 }
 
+/** The same panel at its new address; it keeps its place. */
+async function moveTo(p) {
+  const mine = mineOf(p);
+  const old = oldAddress(p);
+  if (!old) return;
+  // Another panel of the wall may be saved with that address; two at one would lose one of them.
+  for (const other of panels) if (other !== mine && hostKey(other.host) === hostKey(p.host)) other.host = old;
+  mine.host = p.host;
+  if (p.port) mine.port = p.port;
+  render();
+  if (await save()) window.toast?.success('Network', `${nameOf(mine)} is at ${p.host} now.`);
+  renderFound();
+}
+
 async function addPanels(list) {
   if (!panels) return;
   const first = panels.length === 0;
@@ -332,6 +365,7 @@ function openAddDialog() {
       search: () => search(),
       'add-found': el => addPanels([found[Number(el.dataset.index)]]),
       'add-all': () => addPanels(forAll()),
+      'move-found': el => moveTo(found[Number(el.dataset.index)]),
       'identify-panel': el => identify(el.dataset.host, el.dataset.wall)
     },
     submit: { 'add-address': () => addByAddress() }
@@ -369,7 +403,10 @@ function renderFound() {
     : `${found.length} ${found.length === 1 ? 'panel' : 'panels'} found` + (rest.length ? '' : ', none left to add');
   list.innerHTML = found.map((p, i) => {
     const other = otherWall(p);
-    const right = isMine(p)
+    const old = oldAddress(p);
+    const right = old
+      ? `<button type="button" class="btn btn-small btn-primary" data-action="move-found" data-index="${i}" title="The panel keeps its place on the wall">Use new address</button>`
+      : isMine(p)
       ? '<span class="net-panel-taken">\u2713 Added</span>'
       : other
         ? `<span class="net-panel-taken">Used by ${escapeHtml(other)}</span>`
@@ -378,7 +415,7 @@ function renderFound() {
       <div class="net-panel-card">
         <div class="net-panel-info">
           <div class="net-panel-name">${escapeHtml(nameOf(p))}</div>
-          <div class="net-panel-meta">${describe(p)}</div>
+          <div class="net-panel-meta">${describe(p)}${old ? ` \u00b7 saved with ${escapeHtml(old)}` : ''}</div>
         </div>
         <div class="net-panel-actions">
           <button type="button" class="btn btn-small btn-secondary" data-action="identify-panel" data-host="${escapeHtml(p.host)}" data-wall="${escapeHtml(other ? p.usedBy : '')}" title="The panel shows its name and address for a moment">Identify</button>
@@ -401,6 +438,11 @@ async function addByAddress() {
     [answer] = await searchPanels('?address=' + encodeURIComponent(address));
   } catch (error) {
     window.toast?.error('Network', error.message);
+    return;
+  }
+  if (answer && oldAddress(answer)) {
+    await moveTo(answer);
+    input.value = '';
     return;
   }
   if (answer && (isMine(answer) || otherWall(answer))) {
