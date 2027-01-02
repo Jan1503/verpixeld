@@ -48,10 +48,15 @@ public sealed class PanelHomeService
         _ha = ha;
         _log = log;
         _file = file;
+        Rings = new DoorRings(Path.Combine(Path.GetDirectoryName(Path.GetFullPath(file)) ?? ".", "door-rings"));
+        Rings.Prune();
         Load();
         _ha.StateChanged += OnStateChanged;
         _ = Task.Run(WatchAsync);
     }
+
+    /// <summary>A picture of the door camera for every real ring, the last 30 days.</summary>
+    public DoorRings Rings { get; }
 
     /// <summary>A new alert, or the end of one.</summary>
     public event Action? AlertChanged;
@@ -505,6 +510,32 @@ public sealed class PanelHomeService
         }
         _log.LogInformation("Doorbell: {Entity}", entityId);
         Update();
+        _ = KeepRingPictureAsync(at);
+    }
+
+    /// <summary>Keeps the first door camera's picture of a ring (asked again once when HA sends none).</summary>
+    private async Task KeepRingPictureAsync(DateTimeOffset at)
+    {
+        try
+        {
+            var cam = DoorCameras().FirstOrDefault();
+            if (cam == null) return;
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+            for (var attempt = 0; attempt < 2; attempt++)
+            {
+                if (attempt > 0) await Task.Delay(1500, cts.Token).ConfigureAwait(false);
+                var raw = await _ha.CameraImageAsync(cam, cts.Token).ConfigureAwait(false);
+                var jpeg = raw == null ? null : PanelJpeg.Encode(raw, 1280, 720, false);
+                if (jpeg == null) continue;
+                Rings.Save(at, jpeg);
+                return;
+            }
+            _log.LogWarning("No picture of the ring from {Camera}", cam);
+        }
+        catch (Exception ex)
+        {
+            _log.LogWarning("Ring picture: {Message}", ex.Message);
+        }
     }
 
     /// <summary>Works out what the panels show: smoke before the doorbell. A new alert gets a new id.</summary>

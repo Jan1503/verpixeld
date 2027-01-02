@@ -16,6 +16,7 @@ GET /api/panel/home/cameras
 GET /api/panel/home/detectors
 GET /api/panel/home/door
 GET /api/panel/home/door.jpg
+GET /api/panel/home/door/ring.jpg
 GET /api/panels
 GET /api/settings/certificate
 GET /api/system/logs
@@ -33,6 +34,7 @@ GET /wall/{wall}/api/panel/home/cameras
 GET /wall/{wall}/api/panel/home/detectors
 GET /wall/{wall}/api/panel/home/door
 GET /wall/{wall}/api/panel/home/door.jpg
+GET /wall/{wall}/api/panel/home/door/ring.jpg
 GET /wall/{wall}/api/panels
 GET /walls
 POST /api/ai/configure

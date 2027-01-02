@@ -95,8 +95,18 @@ public static class PanelHomeEndpoints
             success = true,
             cameras = home.DoorCameras().Select(c => new { id = c, name = home.CameraName(c) }),
             lastRing = home.LastRing()?.ToUnixTimeSeconds() ?? 0,
-            now = DateTimeOffset.UtcNow.ToUnixTimeSeconds()
+            now = DateTimeOffset.UtcNow.ToUnixTimeSeconds(),
+            // the rings with a camera picture, newest first (ring.jpg?t=)
+            rings = home.Rings.List().Select(t => new { t, at = DoorRings.Label(t) })
         }));
+
+        // A ring's picture at w x h (cut to fill), a baseline JPEG.
+        group.MapGet("/door/ring.jpg", (long t, int? w, int? h) =>
+        {
+            var raw = home.Rings.Read(t);
+            var jpeg = raw == null ? null : PanelJpeg.Encode(raw, Math.Clamp(w ?? 320, 32, 1280), Math.Clamp(h ?? 180, 32, 800), true, enlarge: true);
+            return jpeg == null ? Results.NotFound() : Results.File(jpeg, "image/jpeg");
+        });
 
         // Every HA camera, for choosing the door's cameras on a panel.
         group.MapGet("/cameras", () => Results.Json(new

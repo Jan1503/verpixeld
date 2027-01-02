@@ -142,6 +142,13 @@ CanvasManagement is the shared framework ([Jan1503/canvasmanagement](https://git
 
 Dated from the public GitHub history so you can follow what landed when. Newest first.
 
+### 2027-01-02 — The door remembers who rang
+
+- At every real ring (not a test ring) verpixeld keeps a picture of the first door camera, for 30 days, in
+  `Config/door-rings/` next to `panel_home.json`. `/api/panel/home/door` lists them (`rings`: time and label, newest
+  first), `/api/panel/home/door/ring.jpg?t=&w=&h=` gives one at the size asked for. Regie shows them under
+  "Last ring" from p4-0.2.4.
+
 ### 2026-12-31 — Twelve new extensions
 
 - **New**: Black Hole, City at Night, Train Ride, Ink in Water, Growing Patterns, Demoscene, Ant Farm, Aircraft Radar, Marble Clock, Neon Pinball, Neon Riders and Marchers. The [README of CanvasManagement](https://github.com/Jan1503/CanvasManagement#whats-new) shows them.
@@ -1044,7 +1051,7 @@ verpixeld exposes a comprehensive REST API for integration with external systems
 | `GET` | `/api/homeassistant/entities` | Known HA entities (`?q=` / `?domain=`) |
 | `POST` | `/api/homeassistant/toast` | Queue a wall toast (does not go through HA): `{message, title, severity, seconds}` |
 | `POST` | `/api/homeassistant/notify` | Same overlay as MQTT `notify.verpixeld_wall` (REST / `notify.rest`) |
-| `GET` | `/api/panel/home` | Rooms for the panels (`/area?id=`, `/detectors`, `/door`, `/door.jpg`) |
+| `GET` | `/api/panel/home` | Rooms for the panels (`/area?id=`, `/detectors`, `/door`, `/door.jpg`, `/door/ring.jpg?t=`) |
 | `GET` | `/api/panel/home/alert` | Doorbell or smoke alarm now (`POST /test?kind=ring\|smoke`, `POST /dismiss`) |
 | `GET` | `/health` | Health of all walls, the worst one counts (503 when unhealthy); `/wall/{id}/health` for one |
 | `GET` | `/api/system/logs` | Log of the orchestrator with the lines of all walls |
